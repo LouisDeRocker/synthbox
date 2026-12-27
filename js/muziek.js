@@ -35,6 +35,27 @@
       naam: 'Oosters', grond: 57, ladder: [0, 1, 4, 5, 7],
       akkoorden: [[0, 4, 7], [1, 5, 8], [5, 8, 12], [8, 12, 17], [10, 13, 17], [12, 16, 19], [13, 17, 20], [17, 20, 24]],
     },
+    // De volgende zijn gemaakt voor de genres: rijkere akkoorden, dicht bij elkaar gelegd, en een eigen baslijst.
+    jazzy: {
+      naam: 'Jazzy mineur', grond: 57, ladder: [0, 3, 5, 7, 10], bas: [-5, -2, 0, 3, 5, 7, 8, 10],
+      akkoorden: [[-2, 2, 3, 7], [2, 5, 7, 10], [-4, 0, 3, 7], [-5, -2, 2, 5], [-5, -2, 0, 3], [-4, 0, 2, 7], [-1, 2, 5, 8], [5, 10, 15, 19]],
+      namen: [[0, 'm9'], [3, 'maj9'], [5, 'm9'], [7, 'm7'], [8, 'maj9'], [10, '13'], [7, '7♭9'], [0, 'm11']],
+    },
+    donker: {
+      naam: 'Donker', grond: 57, ladder: [0, 1, 3, 7, 10], bas: [-5, -2, 0, 1, 3, 5, 7, 10],
+      akkoorden: [[0, 3, 7, 10], [1, 4, 8, 11], [3, 6, 10, 13], [5, 8, 12, 15], [-2, 1, 5, 8], [-4, -1, 3, 6], [-5, -2, 2, 5], [12, 15, 19, 22]],
+      namen: [[0, 'm7'], [1, 'm7'], [3, 'm7'], [5, 'm7'], [10, 'm7'], [8, 'm7'], [7, 'm7'], [0, 'm7']],
+    },
+    roots: {
+      naam: 'Roots', grond: 57, ladder: [0, 3, 5, 7, 10], bas: [-5, -2, 0, 3, 5, 7, 8, 10],
+      akkoorden: [[0, 3, 7], [-2, 3, 7], [0, 5, 8], [-2, 2, 7], [0, 3, 8], [-2, 2, 5], [-1, 2, 7], [3, 7, 12]],
+      namen: [[0, 'm'], [3, ''], [5, 'm'], [7, 'm'], [8, ''], [10, ''], [7, ''], [0, 'm']],
+    },
+    duister: {
+      naam: 'Duister', grond: 57, ladder: [0, 2, 3, 7, 8], bas: [-4, -1, 0, 2, 3, 5, 7, 8],
+      akkoorden: [[0, 3, 7], [0, 3, 8], [0, 5, 8], [-1, 2, 7], [-2, 3, 7], [2, 5, 8], [-1, 5, 8], [3, 7, 12]],
+      namen: [[0, 'm'], [8, ''], [5, 'm'], [7, ''], [3, ''], [2, 'dim'], [11, 'dim'], [0, 'm']],
+    },
   };
 
   const BEWEGINGEN = { stil: 'Stil', draait: 'Draait', zweeft: 'Zweeft', springt: 'Springt', slingert: 'Slingert', spiraal: 'Spiraal', dwaalt: 'Dwaalt' };
@@ -63,15 +84,29 @@
 
   function nieuwSpoor(geluid, kleur = 0) {
     const g = GELUIDEN[geluid];
-    const spoor = { geluid, kleur, aan: false, ...STANDAARD, ...g.begin, patroon: 0, stappen: g.patronen[0].slice() };
+    const spoor = { geluid, kleur, aan: false, ...STANDAARD, ...g.begin, patroon: 0, stappen: g.patronen[0].slice(), zacht: Array(STAPPEN).fill(0) };
     if (g.klank) { spoor.klank = g.klank; spoor.syn = { ...KLANKEN[g.klank].syn }; }
     return spoor;
   }
 
   const nieuwLied = () => ({
-    tempo: 100, swing: 0, sfeer: 'droevig', transp: 0, ruimte: true,
+    genre: '', tempo: 100, swing: 0, sfeer: 'droevig', transp: 0, ruimte: true,
     sporen: ['kick', 'snare', 'hihat', 'klap', 'bas', 'akkoord', 'melodie', 'bel'].map(nieuwSpoor),
   });
+
+  // Een kant-en-klaar nummer in een genre, met alles aan.
+  function genre(id) {
+    const g = B.GENRES[id];
+    return {
+      genre: id, tempo: g.tempo, swing: g.swing, sfeer: g.sfeer, transp: 0, ruimte: true,
+      sporen: g.sporen.map(({ geluid, stappen, zacht, instellingen }, i) => ({
+        ...nieuwSpoor(geluid, i),
+        // Wat geen vaste plek heeft, spreiden we rond het hoofd.
+        ...('hoek' in GELUIDEN[geluid].begin ? {} : { hoek: rond((i * 2.4) % (2 * Math.PI)) }),
+        ...instellingen, aan: true, stappen: stappen.slice(), zacht: zacht.slice(),
+      })),
+    };
+  }
 
   // Eerste kleur die nog niet gebruikt wordt.
   function vrijeKleur(lied) {
@@ -85,7 +120,7 @@
     const s = SFEREN[lied.sfeer];
     const grond = s.grond + lied.transp + 12 * octaaf;
     if (soort === 'akkoord') return s.akkoorden[rij].map((n) => grond + n);
-    if (soort === 'bas') return [grond - 24 + s.akkoorden[rij][0]];
+    if (soort === 'bas') return [grond - 24 + (s.bas ? s.bas[rij] : s.akkoorden[rij][0])];
     const n = s.ladder.length;
     return [grond + (soort === 'bel' ? 24 : 12) + s.ladder[rij % n] + 12 * Math.floor(rij / n)];
   }
@@ -94,6 +129,8 @@
   const nootNaam = (midi) => NAMEN[((midi % 12) + 12) % 12];
   function rijNaam(lied, soort, rij) {
     if (soort === 'drum') return '';
+    const eigen = soort === 'akkoord' && SFEREN[lied.sfeer].namen?.[rij];
+    if (eigen) return nootNaam(SFEREN[lied.sfeer].grond + lied.transp + eigen[0]) + eigen[1];
     const t = tonen(lied, soort, rij);
     return nootNaam(t[0]) + (soort === 'akkoord' && t[1] - t[0] === 3 ? 'm' : '');
   }
@@ -137,38 +174,33 @@
 
   const kies = (lijst, r) => lijst[Math.floor(r() * lijst.length) % lijst.length];
 
+  // Klanken die elkaar binnen een genre kunnen vervangen zonder dat het karakter verloren gaat.
+  const WISSEL = [
+    ['rhodes', 'epiano', 'piano'], ['housestab', 'dubstab'], ['warmepad', 'strijkers'],
+    ['orgelbas', 'dubbas', 'diepebas'], ['reese', 'wobbelbas'], ['conga', 'bongo', 'houtblok'],
+    ['shaker', 'tamboerijn'], ['klap', 'vetsnare'], ['rand', 'knip'],
+  ];
+
+  // Een variatie: een genre, met een andere toonsoort, andere klanken en hier en daar een nieuw ritme.
   function verras(r = Math.random) {
-    const lied = nieuwLied();
-    lied.tempo = 80 + Math.floor(r() * 50);
-    lied.swing = r() < 0.35 ? 0.4 : 0;
-    lied.sfeer = kies(Object.keys(SFEREN), r);
-    lied.transp = Math.floor(r() * 7) - 3;
-    lied.sporen = [];
-    const harmonie = Math.floor(r() * 4);
-    const uit = (test) => Object.keys(GELUIDEN).filter((id) => test(GELUIDEN[id]));
-    // Kick, bas en akkoorden dragen het nummer; de rest komt er soms bij.
-    const rollen = [
-      [uit((g) => g.patronen === B.PATRONEN.kick), 1], [uit((g) => g.patronen === B.PATRONEN.tegen), 0.9],
-      [uit((g) => g.patronen === B.PATRONEN.hat), 0.85], [uit((g) => g.groep === 'percussie'), 0.6],
-      [uit((g) => g.soort === 'bas'), 1], [uit((g) => g.soort === 'akkoord'), 1],
-      [uit((g) => g.soort === 'melodie'), 0.85], [uit((g) => g.soort === 'bel'), 0.5], [uit((g) => g.groep === 'effect'), 0.35],
-    ];
-    rollen.forEach(([lijst, kans], rol) => {
-      if (r() >= kans) return;
-      const id = kies(lijst, r);
-      const g = GELUIDEN[id];
-      const s = nieuwSpoor(id, vrijeKleur(lied));
-      s.patroon = g.soort === 'bas' || g.soort === 'akkoord' ? harmonie : Math.floor(r() * g.patronen.length);
-      s.stappen = g.patronen[s.patroon].slice();
-      s.aan = true;
-      if (rol !== 0 && g.soort !== 'bas') {
-        s.beweging = kies(['draait', 'draait', 'zweeft', 'springt', 'slingert', 'spiraal', 'dwaalt'], r);
-        s.ronde = 4 + Math.floor(r() * 9);
-        s.hoek = r() * 2 * Math.PI;
-        s.andersom = r() < 0.5 ? 1 : 0;
+    const lied = genre(kies(Object.keys(B.GENRES), r));
+    lied.tempo += Math.floor(r() * 7) - 3;
+    lied.transp = Math.floor(r() * 9) - 4;
+    lied.sporen = lied.sporen.map((s) => {
+      const groep = WISSEL.find((w) => w.includes(s.geluid));
+      const id = groep && r() < 0.6 ? kies(groep, r) : s.geluid;
+      const nieuw = id === s.geluid ? s : { ...s, geluid: id, klank: GELUIDEN[id].klank, ...(s.syn && { syn: { ...KLANKEN[GELUIDEN[id].klank].syn } }) };
+      const { groep: soort } = GELUIDEN[id];
+      if (soort === 'percussie' && r() < 0.6) {
+        nieuw.stappen = dobbel(nieuw, r);
+        nieuw.zacht = nieuw.zacht.map((_, i) => (i % 4 && r() < 0.5 ? 1 : 0));
       }
-      if (g.soort === 'akkoord' && r() < 0.6) s.pomp = 0.6;
-      lied.sporen.push(s);
+      if (soort === 'percussie' || soort === 'akkoord') {
+        nieuw.beweging = kies(['draait', 'slingert', 'zweeft', 'dwaalt'], r);
+        nieuw.ronde = 7 + Math.floor(r() * 9);
+        nieuw.andersom = r() < 0.5 ? 1 : 0;
+      }
+      return nieuw;
     });
     return lied;
   }
@@ -214,6 +246,7 @@
       const basis = nieuwSpoor(s.geluid);
       const uit = { g: s.geluid, c: s.kleur, p: s.patroon, n: hex(s.stappen) };
       if (s.aan) uit.aan = 1;
+      if (s.zacht.some(Boolean)) uit.z = s.zacht.join('');
       if (s.beweging !== basis.beweging) uit.beweging = s.beweging;
       for (const k in VELDEN) {
         const v = rond(k === 'hoek' ? mod(s.hoek, 2 * Math.PI) : s[k]);
@@ -226,7 +259,7 @@
       }
       return uit;
     });
-    const data = [2, lied.tempo, lied.sfeer, lied.ruimte ? 1 : 0, sporen, rond(lied.swing), lied.transp];
+    const data = [2, lied.tempo, lied.sfeer, lied.ruimte ? 1 : 0, sporen, rond(lied.swing), lied.transp, lied.genre];
     return btoa(JSON.stringify(data)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   }
 
@@ -261,7 +294,7 @@
 
   function vanTekst(tekst) {
     try {
-      const [versie, tempo, sfeer, ruimte, ruw, swing, transp] = JSON.parse(atob(tekst.replace(/-/g, '+').replace(/_/g, '/')));
+      const [versie, tempo, sfeer, ruimte, ruw, swing, transp, stijl] = JSON.parse(atob(tekst.replace(/-/g, '+').replace(/_/g, '/')));
       if (!Array.isArray(ruw)) return null;
       const sporen = versie === 1 ? vanVersie1(ruw) : versie === 2 ? ruw : null;
       if (!sporen || sporen.length > MEESTE) return null;
@@ -269,6 +302,7 @@
       lied.tempo = Math.round(begrens(tempo, [60, 180], '', 100));
       if (Object.hasOwn(SFEREN, sfeer)) lied.sfeer = sfeer;
       lied.ruimte = ruimte === 1;
+      if (Object.hasOwn(B.GENRES, stijl)) lied.genre = stijl;
       lied.swing = begrens(swing, [0, 1], '', 0);
       lied.transp = Math.round(begrens(transp, [-5, 6], '', 0));
       lied.sporen = sporen.filter((v) => v && Object.hasOwn(GELUIDEN, v.g)).map((v) => {
@@ -284,6 +318,7 @@
           s.syn = veiligeSyn(v.y, bekend ? KLANKEN[v.k].syn : BASIS);
         }
         s.stappen = leesStappen(v.n, g.soort === 'drum', s.stappen);
+        if (typeof v.z === 'string' && /^[01]{32}$/.test(v.z)) s.zacht = [...v.z].map(Number);
         return s;
       });
       return lied;
@@ -309,7 +344,7 @@
     return uit.buffer;
   }
 
-  const api = { STAPPEN, RIJEN, MEESTE, SFEREN, KLANKEN, BEWEGINGEN, GOLVEN, GELUIDEN, VELDEN, SYNVELDEN, isDrum, nieuwLied, nieuwSpoor, vrijeKleur, tonen, nootNaam, rijNaam, lengte, plaats, verras, dobbel, veiligeSyn, naarTekst, vanTekst, wav };
+  const api = { STAPPEN, RIJEN, MEESTE, SFEREN, KLANKEN, BEWEGINGEN, GOLVEN, GELUIDEN, VELDEN, SYNVELDEN, isDrum, GENRES: B.GENRES, nieuwLied, nieuwSpoor, genre, vrijeKleur, tonen, nootNaam, rijNaam, lengte, plaats, verras, dobbel, veiligeSyn, naarTekst, vanTekst, wav };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Muziek = api;
 })(globalThis);

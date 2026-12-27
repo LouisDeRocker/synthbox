@@ -36,6 +36,16 @@ test('een zelfgebouwde klank overleeft de link', () => {
   assert.deepStrictEqual(terug.sporen.map((s) => s.syn), lied.sporen.map((s) => s.syn));
 });
 
+test('elk genre is een compleet nummer en overleeft de link', () => {
+  for (const id of Object.keys(M.GENRES)) {
+    const lied = M.genre(id);
+    assert.ok(lied.sporen.length <= M.MEESTE && M.SFEREN[lied.sfeer].akkoorden.length === M.RIJEN, id);
+    assert.ok(M.GELUIDEN[M.GENRES[id].hand].soort === 'melodie', id);
+    for (const s of lied.sporen) assert.ok(s.stappen.length === 32 && s.stappen.some(Boolean), `${id} ${s.geluid}`);
+    assert.deepStrictEqual(M.vanTekst(M.naarTekst(lied)), lied, id);
+  }
+});
+
 test('elk geluid in de bibliotheek is compleet', () => {
   for (const [id, g] of Object.entries(M.GELUIDEN)) {
     assert.ok(g.soort === 'drum' ? g.slag : M.KLANKEN[g.klank], id);
@@ -62,7 +72,7 @@ test('elke beweging blijft binnen de kamer', () => {
 
 test('hogere rijen klinken hoger, in elke sfeer', () => {
   for (const sfeer of Object.keys(M.SFEREN)) {
-    for (const soort of ['bas', 'akkoord', 'melodie', 'bel']) {
+    for (const soort of M.SFEREN[sfeer].namen ? ['bas', 'melodie', 'bel'] : ['bas', 'akkoord', 'melodie', 'bel']) {
       for (let r = 1; r < M.RIJEN; r++) assert.ok(M.tonen({ sfeer, transp: 0 }, soort, r)[0] > M.tonen({ sfeer, transp: 0 }, soort, r - 1)[0]);
     }
   }

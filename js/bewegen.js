@@ -5,7 +5,7 @@
   const M = root.Muziek;
   const B = root.Bibliotheek;
 
-  const INSTRUMENTEN = ['harp', 'melodie', 'fluit', 'theremin', 'speeldoos', 'zaag', 'kalimba', 'robot'];
+  const INSTRUMENTEN = ['toetsen', 'vibrafoon', 'lead', 'acid', 'trompet', 'fluit', 'harp', 'theremin'];
 
   // Vanaf hoeveel energie een geluid meespeelt: eerst akkoorden en bas, dan de drums, dan de versiering.
   function drempel(s) {
@@ -17,6 +17,7 @@
     if (g.patronen === B.PATRONEN.kick) return 0.26;
     if (g.patronen === B.PATRONEN.hat) return 0.38;
     if (g.patronen === B.PATRONEN.tegen) return 0.5;
+    if (s.geluid === 'vinyl') return 0.02;
     if (g.groep === 'percussie') return 0.6;
     return g.soort === 'bel' ? 0.7 : 0.8;
   }
@@ -25,7 +26,6 @@
     const $ = (id) => document.getElementById(id);
     const doek = $('veld-doek');
     const pen = doek.getContext('2d');
-    const paden = Object.fromEntries(Object.entries(B.VORMEN).map(([k, d]) => [k, new Path2D(d)]));
 
     let actief = false;
     let instrument = 0;
@@ -84,11 +84,12 @@
           meld(`Er is geen plaats meer: een nummer heeft hoogstens ${M.MEESTE} geluiden.`);
           return;
         }
-        s = { ...geluid, kleur: M.vrijeKleur(lied), muis: 1, aan: true, beweging: 'dwaalt', stappen: Array(M.STAPPEN).fill(0) };
+        s = { ...geluid, kleur: M.vrijeKleur(lied), muis: 1, aan: true, beweging: 'dwaalt', stappen: Array(M.STAPPEN).fill(0), zacht: Array(M.STAPPEN).fill(0) };
         s.syn = { ...geluid.syn };
         lied.sporen.push(s);
         ververs();
       }
+      s.zacht[stap] = 0;
       s.stappen[stap] = 1 << rij; // opnieuw spelen vervangt wat er stond
       klaar();
     }
@@ -165,25 +166,15 @@
 
     // ---- tekenen ----
 
-    function vorm(naam, x, y, maat, kleur, zicht = 1) {
-      pen.save();
-      pen.globalAlpha = zicht;
-      pen.translate(x - maat / 2, y - maat / 2);
-      pen.scale(maat / 24, maat / 24);
-      pen.fillStyle = kleur;
-      pen.fill(paden[naam]);
-      pen.restore();
-    }
+    const cirkel = (x, y, r) => { pen.beginPath(); pen.arc(x, y, r, 0, 7); };
 
     function hoofd(x, y, r) {
-      pen.fillStyle = '#ffc9a8';
-      pen.beginPath(); pen.moveTo(x - r * 0.22, y - r * 0.93); pen.lineTo(x, y - r * 1.3); pen.lineTo(x + r * 0.22, y - r * 0.93); pen.fill();
-      pen.beginPath(); pen.arc(x, y, r, 0, 7); pen.fill();
-      pen.fillStyle = '#5b2a3f';
-      pen.beginPath(); pen.arc(x, y, r, 0, Math.PI); pen.fill();
-      pen.fillStyle = '#fff';
-      pen.fillRect(x - r, y - r * 0.1, r * 2, r * 0.2);
-      for (const kant of [-1, 1]) { pen.beginPath(); pen.roundRect(x + kant * r * 1.12 - r * 0.22, y - r * 0.48, r * 0.44, r * 0.96, r * 0.2); pen.fill(); }
+      pen.strokeStyle = '#abb2bb';
+      pen.fillStyle = '#2d3136';
+      pen.lineWidth = 1.5;
+      pen.beginPath(); pen.moveTo(x - r * 0.3, y - r * 0.9); pen.lineTo(x, y - r * 1.35); pen.lineTo(x + r * 0.3, y - r * 0.9); pen.stroke();
+      for (const kant of [-1, 1]) { pen.beginPath(); pen.ellipse(x + kant * r * 0.86, y, r * 0.18, r * 0.32, 0, 0, 7); pen.stroke(); }
+      pen.beginPath(); pen.ellipse(x, y, r * 0.82, r, 0, 0, 7); pen.fill(); pen.stroke();
     }
 
     function teken(dt) {
@@ -200,11 +191,12 @@
       pen.globalAlpha = 1;
       for (let n = 0; n < M.RIJEN; n++) {
         const y = (M.RIJEN - 1 - n) * band;
-        pen.fillStyle = n % 2 ? '#2a3cc0' : '#2437b6';
+        pen.fillStyle = n % 2 ? '#202327' : '#1c1e22';
         pen.fillRect(0, y, breed, band + 1);
-        if (n === actieveRij) { pen.globalAlpha = 0.14 + Math.min(0.2, snelheid * 0.15); pen.fillStyle = kleur; pen.fillRect(0, y, breed, band + 1); pen.globalAlpha = 1; }
-        pen.fillStyle = '#fff';
-        pen.font = '600 18px Gabarito, sans-serif';
+        if (n === actieveRij) { pen.globalAlpha = 0.08 + Math.min(0.12, snelheid * 0.1); pen.fillStyle = kleur; pen.fillRect(0, y, breed, band + 1); pen.globalAlpha = 1; }
+        pen.fillStyle = n === actieveRij ? '#eceef0' : '#8f97a1';
+        pen.font = '500 14px Archivo, sans-serif';
+        pen.textAlign = 'left';
         pen.textBaseline = 'middle';
         pen.fillText(M.rijNaam(lied, 'melodie', n), 16, y + band / 2);
       }
@@ -212,15 +204,28 @@
       const cx = breed / 2;
       const cy = hoog / 2;
       const straal = Math.min(breed, hoog) * 0.4;
+      pen.strokeStyle = '#34383f';
+      pen.lineWidth = 1;
+      for (const deel of [0.33, 0.66, 1]) { cirkel(cx, cy, straal * deel); pen.stroke(); }
       // De band rond je hoofd: bleek zolang ze wachten, vol zodra ze meespelen.
       lied.sporen.forEach((s, i) => {
         stoot[i] = (stoot[i] || 0) * Math.exp(-dt * 9);
         if (drempel(s) === Infinity) return;
         const p = speler() ? speler().plaats(i, speler().ctx.currentTime) : M.plaats(s, 0);
         const mee = speelt && magSpelen(i);
-        vorm(M.GELUIDEN[s.geluid].vorm, cx + p.x * straal, cy + p.z * straal, 34 * (1 + (rustig.matches ? 0 : stoot[i] * 0.5)), kleurVan(s), mee ? 1 : 0.22);
+const x = cx + p.x * straal;
+        const y = cy + p.z * straal;
+        pen.globalAlpha = mee ? 1 : 0.35;
+        pen.fillStyle = pen.strokeStyle = kleurVan(s);
+        cirkel(x, y, 7 + (rustig.matches ? 0 : stoot[i] * 5));
+        if (mee) pen.fill(); else pen.stroke();
+        pen.fillStyle = '#eceef0';
+        pen.font = '500 13px Archivo, sans-serif';
+        pen.textAlign = 'center';
+        pen.fillText(M.GELUIDEN[s.geluid].naam, x, y + 22);
+        pen.globalAlpha = 1;
       });
-      hoofd(cx, cy, Math.min(breed, hoog) * 0.06);
+      hoofd(cx, cy, Math.min(breed, hoog) * 0.05);
 
       for (let n = vonken.length - 1; n >= 0; n--) {
         const v = vonken[n];
@@ -228,8 +233,8 @@
         if (v.leeftijd >= 1) { vonken.splice(n, 1); continue; }
         pen.globalAlpha = 1 - v.leeftijd;
         pen.strokeStyle = v.kleur;
-        pen.lineWidth = 4;
-        pen.beginPath(); pen.arc(v.x, v.y, 20 + v.leeftijd * 80 * v.kracht, 0, 7); pen.stroke();
+        pen.lineWidth = 1.5;
+        pen.beginPath(); pen.arc(v.x, v.y, 12 + v.leeftijd * 60 * v.kracht, 0, 7); pen.stroke();
       }
 
       if (muis) {
@@ -241,19 +246,26 @@
       for (let n = 1; n < staart.length; n++) {
         const deel = n / staart.length;
         pen.globalAlpha = deel * 0.8;
-        pen.lineWidth = deel * (6 + Math.min(1.5, snelheid) * 18);
+        pen.lineWidth = 1.5 + deel * Math.min(1.5, snelheid) * 5;
         pen.beginPath(); pen.moveTo(...staart[n - 1]); pen.lineTo(...staart[n]); pen.stroke();
       }
-      if (muis) vorm(M.GELUIDEN[geluid.geluid].vorm, muis.x, muis.y, 40 + Math.min(1.5, snelheid) * 14, kleur);
       pen.globalAlpha = 1;
+      if (muis) {
+        pen.fillStyle = kleur;
+        cirkel(muis.x, muis.y, 6); pen.fill();
+        pen.lineWidth = 1.5;
+        cirkel(muis.x, muis.y, 14 + Math.min(1.5, snelheid) * 8); pen.stroke();
+      }
 
       $('veld-uitleg').hidden = speelt;
     }
 
-    pakInstrument(0);
+    pakInstrument(Math.max(0, INSTRUMENTEN.indexOf(M.GENRES[lied.genre]?.hand)));
 
     return {
       teken,
+      // Het instrument dat bij het genre past.
+      kiesHand() { pakInstrument(Math.max(0, INSTRUMENTEN.indexOf(M.GENRES[lied.genre]?.hand))); },
       pakInstrument: (n) => { if (INSTRUMENTEN[n]) pakInstrument(n); },
       zetLagenVast,
       tik(i) { stoot[i] = 1; },

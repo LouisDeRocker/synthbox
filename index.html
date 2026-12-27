@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <title>Synthbox</title>
-<meta name="claude:search" content="Synthbox is een muziekmaker in de browser. Je maakt muziek door je muis te bewegen, of je kiest uit 64 drums, effecten en synths, klikt op gekleurde vormen om ze te laten spelen en sleept ze rond een hoofd voor 8D-geluid op een koptelefoon. Met een synth die je zelf bouwt, een notenraster, toetsen om live te spelen en WAV-export. Beat maker, step sequencer, synthesizer, 8D audio.">
+<meta name="claude:search" content="Synthbox is een muziekstudio in de browser. Je maakt muziek door je muis te bewegen boven een groove in deep house, techno, reggae, drum and bass, hiphop, trap, UK garage of amapiano, of je bouwt zelf met een sequencer, synth-editor en ruim tachtig geluiden. Geluiden bewegen in 8D rond je hoofd. Donkergrijze studio-look. Beat maker, step sequencer, synthesizer, 8D audio.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Maak muziek door op vormen te klikken en laat de geluiden rond je hoofd draaien.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='12' fill='%232233b0'/%3E%3Ccircle cx='12' cy='12' r='4' fill='%23fff'/%3E%3Ccircle cx='19' cy='7' r='3' fill='%23ffd23f'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='4' fill='%2324272b'/%3E%3Ccircle cx='12' cy='12' r='8' fill='none' stroke='%23eceef0' stroke-width='1.5'/%3E%3Ccircle cx='17.6' cy='6.4' r='3' fill='%23e0b050'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -23,9 +23,10 @@
     <label class="kiezer" for="sfeer"><span>Sfeer</span><select id="sfeer"></select></label>
     <label class="kiezer" for="toonsoort"><span>Toonsoort</span><select id="toonsoort"></select></label>
   </div>
+  <div class="genres"><div id="genre" class="keuze" role="group" aria-label="Genre"></div></div>
   <div class="acties">
-    <button id="verras" type="button">Verras me</button>
-    <button id="terug" type="button">Ongedaan maken</button>
+    <button id="verras" type="button">Variatie</button>
+    <button id="terug" type="button">Ongedaan</button>
     <button id="opnieuw" type="button">Begin opnieuw</button>
     <button id="link" type="button" hidden>Kopieer link</button>
     <button id="bewaar" type="button" hidden>Bewaar als WAV</button>
@@ -36,7 +37,7 @@
   <div class="veld-vak">
     <canvas id="veld-doek"></canvas>
     <div id="veld-uitleg" class="veld-uitleg">
-      <p class="groot">Klik één keer en beweeg dan je muis</p>
+      <p id="veld-kop" class="groot">Klik één keer en beweeg dan je muis</p>
       <p>Omhoog klinkt hoger. Links en rechts hoor je in je koptelefoon. Hoe meer je beweegt, hoe meer geluiden meespelen.</p>
     </div>
   </div>
@@ -55,20 +56,18 @@
 
   <section class="kamer-vak" aria-label="Ruimte rond je hoofd">
     <div id="kamer" class="kamer">
+      <svg class="cirkels" viewBox="0 0 480 480" aria-hidden="true">
+        <circle class="vol" cx="240" cy="240" r="239"/><circle cx="240" cy="240" r="197"/><circle cx="240" cy="240" r="131"/><circle cx="240" cy="240" r="66"/>
+        <path d="M240 1v478M1 240h478M71 71l338 338M409 71 71 409"/>
+        <path class="hoofd" d="m232 215 8-12 8 12"/><ellipse class="hoofd" cx="240" cy="240" rx="22" ry="27"/><path class="hoofd" d="M218 232c-7-2-8 16 0 16M262 232c7-2 8 16 0 16"/>
+      </svg>
       <canvas id="golven" aria-hidden="true"></canvas>
       <span class="kant voor">voor</span><span class="kant achter">achter</span><span class="kant links">links</span><span class="kant rechts">rechts</span>
-      <svg class="hoofd" viewBox="0 0 100 100" aria-hidden="true">
-        <path d="M43 18 50 6l7 12z" fill="#ffc9a8"/>
-        <circle cx="50" cy="50" r="34" fill="#ffc9a8"/>
-        <path d="M17 42a34 34 0 1 0 66 0c-9 7-20 9-33 9s-24-2-33-9z" fill="#5b2a3f"/>
-        <path d="M14 50h72" stroke="#fff" stroke-width="7"/>
-        <rect x="4" y="34" width="15" height="32" rx="7" fill="#fff"/><rect x="81" y="34" width="15" height="32" rx="7" fill="#fff"/>
-      </svg>
       <p id="uitleg" class="uitleg">Klik op een geluid om te beginnen</p>
     </div>
     <div class="onder-kamer">
       <button id="ruimte" type="button" class="schakel" aria-pressed="true">8D</button>
-      <p>Zet een koptelefoon op en sleep de vormen rond je hoofd.</p>
+      <p>Zet een koptelefoon op en sleep de geluiden rond je hoofd.</p>
     </div>
   </section>
 
@@ -119,6 +118,7 @@
       <button id="herhaal" type="button">Deel 1 herhalen</button>
       <button id="wis" type="button">Wis patroon</button>
       <div id="deel" class="keuze deel" role="group" aria-label="Deel van het patroon"><button type="button" aria-pressed="true">Deel 1</button><button type="button" aria-pressed="false">Deel 2</button></div>
+      <p>Rechtsklik op een noot maakt ze zachter.</p>
     </div>
     <div id="raster" class="raster"></div>
   </section>

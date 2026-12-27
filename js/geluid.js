@@ -19,9 +19,29 @@
   function galmBuffer(ctx) {
     const n = Math.floor(ctx.sampleRate * 2.4);
     const b = ctx.createBuffer(2, n, ctx.sampleRate);
+    const wacht = Math.floor(ctx.sampleRate * 0.018);
     for (let k = 0; k < 2; k++) {
       const d = b.getChannelData(k);
-      for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 3;
+      let vorig = 0;
+      // Hoe later in de galm, hoe donkerder: zo klinkt een echte zaal, en niet als blik.
+      for (let i = wacht; i < n; i++) {
+        const deel = (i - wacht) / (n - wacht);
+        vorig += (0.55 - 0.47 * deel ** 0.5) * (Math.random() * 2 - 1 - vorig);
+        d[i] = vorig * (1 - deel) ** 3.2;
+      }
+    }
+    return b;
+  }
+
+  // Een oude plaat: zachte ruis met af en toe een tik.
+  function kraakBuffer(ctx) {
+    const b = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate);
+    const d = b.getChannelData(0);
+    let tik = 0;
+    for (let i = 0; i < d.length; i++) {
+      if (Math.random() < 14 / ctx.sampleRate) tik = (Math.random() * 2 - 1) * (0.2 + Math.random() ** 4 * 0.8);
+      d[i] = tik + (Math.random() * 2 - 1) * 0.012;
+      tik *= 0.86;
     }
     return b;
   }
@@ -51,6 +71,7 @@
     bouw() {
       const c = this.ctx;
       this.ruis = ruisBuffer(c);
+      this.kraak = kraakBuffer(c);
       this.uit = c.createGain();
       this.uit.gain.value = 0.55;
       const rem = c.createDynamicsCompressor();
@@ -58,7 +79,12 @@
       // Vangt de laatste pieken zacht op, zodat luide mixen niet kraken.
       const zacht = c.createWaveShaper();
       zacht.curve = boog(1.5, 0.95);
-      this.uit.connect(rem).connect(zacht).connect(c.destination);
+      // Wat lucht bovenin, en onhoorbaar gerommel onderaan weg.
+      const lucht = c.createBiquadFilter();
+      lucht.type = 'highshelf'; lucht.frequency.value = 4500; lucht.gain.value = 4;
+      const onder = c.createBiquadFilter();
+      onder.type = 'highpass'; onder.frequency.value = 28;
+      this.uit.connect(onder).connect(lucht).connect(rem).connect(zacht).connect(c.destination);
 
       this.galm = c.createConvolver();
       this.galm.buffer = galmBuffer(c);
@@ -205,8 +231,11 @@
       return g;
     }
 
-    drum(slag, s, t, doel) {
+    drum(slag, s, t, kracht, kanaal) {
       const c = this.ctx;
+      const doel = c.createGain();
+      doel.gain.value = kracht;
+      doel.connect(kanaal);
       const hoog = 2 ** (s.toon / 12);
       const lang = s.lengte;
       for (const [golf, van, naar, glij, duur, top, wacht = 0, op = 0] of slag.toon || []) {
@@ -229,6 +258,18 @@
         if (naar !== van) f.frequency.exponentialRampToValueAtTime(hoogstens(naar * hoog), n + (op || duur) * lang);
         b.connect(f).connect(this.klop(n, top, duur * lang, op * lang, doel));
         b.start(n, Math.random()); b.stop(n + duur * lang + 0.05);
+      }
+      if (slag.kraak) {
+        const b = c.createBufferSource();
+        const [duur, top] = slag.kraak;
+        b.buffer = this.kraak; b.loop = true;
+        const g = c.createGain();
+        g.gain.setValueAtTime(0, t);
+        g.gain.linearRampToValueAtTime(top, t + 0.1);
+        g.gain.setValueAtTime(top, t + duur * lang);
+        g.gain.linearRampToValueAtTime(0, t + duur * lang + 0.6);
+        b.connect(g).connect(doel);
+        b.start(t, Math.random() * 2); b.stop(t + duur * lang + 0.7);
       }
       if (slag.metaal) {
         const [tonen, onder, duur, top] = slag.metaal;
@@ -319,16 +360,16 @@
     }
 
     // Speelt één rij van een geluid op een kanaal.
-    klink(k, s, rij, t) {
+    klink(k, s, rij, t, kracht = 1) {
       const { soort, slag } = M.GELUIDEN[s.geluid];
-      if (slag) { this.drum(slag, s, t, k.in); return () => {}; }
+      if (slag) { this.drum(slag, s, t, kracht, k.in); return () => {}; }
       const lijst = M.tonen(this.lied, soort, rij, s.octaaf);
-      const los = lijst.map((m, n) => this.toon(s.syn, m, k.laatste?.[n], t, soort === 'akkoord' ? 0.6 : 1, k.in));
+      const los = lijst.map((m, n) => this.toon(s.syn, m, k.laatste?.[n], t, kracht * (soort === 'akkoord' ? 1.05 / Math.sqrt(lijst.length) : 1), k.in));
       k.laatste = lijst;
       return (wanneer) => los.forEach((f) => f(wanneer));
     }
 
-    noot(i, rij, t) { return this.klink(this.kanalen[i], this.lied.sporen[i], rij, t); }
+    noot(i, rij, t, kracht) { return this.klink(this.kanalen[i], this.lied.sporen[i], rij, t, kracht); }
 
     // Laat een geluid horen dat (nog) niet in het lied zit.
     proef(s, rij, duur) {
@@ -352,9 +393,11 @@
         if (!bits || !(this.magSpelen ? this.magSpelen(i) : s.aan)) return;
         const { soort, vorm, groep } = M.GELUIDEN[s.geluid];
         if (groep === 'drums' && vorm === 'rond') kick = true;
+        // Geen twee slagen zijn even hard, net als bij een muzikant.
+        const kracht = (s.zacht[stap] ? 0.42 : 1) * (0.93 + Math.random() * 0.1);
         for (let rij = 0; rij < M.RIJEN; rij++) {
           if (!(bits & (1 << rij)) || this.overslaan.delete(`${i}:${rij}:${stap}`)) continue;
-          this.noot(i, rij, t)(t + M.lengte(s.stappen, stap, soort) * this.stapDuur * 0.92 * s.lengte);
+          this.noot(i, rij, t, kracht)(t + M.lengte(s.stappen, stap, soort) * this.stapDuur * 0.92 * s.lengte);
         }
         this.tikken.push({ spoor: i, tijd: t });
       });

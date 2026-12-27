@@ -8,22 +8,21 @@
   const EIGEN = 'synthbox-klanken';
   const MODUS = 'synthbox-modus';
   const TOETSEN = ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k'];
-  const KLEUREN = ['#ffd23f', '#ff9a52', '#ffffff', '#ff9cc7', '#7de8c0', '#d5c2ff', '#ff8a80', '#8fdcff', '#c6f16d', '#ffd9b8', '#4fe0e6', '#f3a0ff'];
+  const KLEUREN = ['#e0b050', '#d98850', '#c9ced6', '#d07a92', '#62b596', '#9d92d6', '#d86f64', '#6aa6d6', '#a3b85c', '#c49a78', '#4fb0b4', '#b77fc9'];
   const rustig = matchMedia('(prefers-reduced-motion: reduce)');
 
   const geluidVan = (s) => M.GELUIDEN[s.geluid];
-  const teken24 = (vorm) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${B.VORMEN[vorm]}"/></svg>`;
   const kleurVan = (s) => KLEUREN[s.kleur];
 
   // ---- toestand ----
 
-  let lied = beginLied();
   let gekozen = 0;
   let speler = null;
   let opnemen = false;
   let tab = 'klank';
   let modus = 'bewegen';
   const verleden = [];
+  const lied = beginLied();
   const eigenKlanken = leesEigen();
   const nu = () => lied.sporen[gekozen];
 
@@ -32,9 +31,12 @@
     if (uitLink) return uitLink;
     try {
       const oud = localStorage.getItem(BEWAARD);
-      if (oud) return M.vanTekst(oud) || M.nieuwLied();
+      const vorig = oud && M.vanTekst(oud);
+      if (vorig && vorig.genre) return vorig;
+      // Een nummer van vóór de genres: begin met house, en bewaar het oude onder Ongedaan.
+      if (vorig) verleden.push(oud);
     } catch { /* geen opslag: gewoon leeg beginnen */ }
-    return M.nieuwLied();
+    return M.genre('house');
   }
 
   function leesEigen() {
@@ -251,6 +253,7 @@
     $('toonsoort').innerHTML = Array.from({ length: 12 }, (_, n) => n - 5).map((n) => `<option value="${n}">${M.nootNaam(grond + n)}</option>`).join('');
     $('toonsoort').value = lied.transp;
     $('ruimte').setAttribute('aria-pressed', lied.ruimte);
+    druk('genre', lied.genre);
     $('terug').disabled = !verleden.length;
   }
 
@@ -259,7 +262,7 @@
   function bouwGeluiden() {
     const namen = lied.sporen.map((s) => geluidVan(s).naam);
     $('geluiden').innerHTML = lied.sporen.map((s, i) => `<div class="geluid" style="--kleur:${kleurVan(s)}">
-      <button type="button" class="kies" data-i="${i}">${teken24(geluidVan(s).vorm)}<span>${namen[i]}</span></button>
+      <button type="button" class="kies" data-i="${i}">${namen[i]}</button>
       <button type="button" class="uit" data-i="${i}" aria-label="${namen[i]} uitzetten">Uit</button></div>`).join('');
     for (const b of bollen) b.remove();
     bollen = lied.sporen.map((s, i) => maakBol(s, namen[i]));
@@ -328,7 +331,7 @@
     raster.innerHTML = Array.from({ length: rijen }, (_, n) => {
       const rij = rijen - 1 - n; // hoge noten bovenaan
       const naam = M.rijNaam(lied, g.soort, rij);
-      return `<div class="rij${rijen === 1 ? ' enkel' : ''}"><span>${naam || 'Tik'}</span>${s.stappen.map((bits, stap) => `<button type="button" tabindex="-1" class="cel ${stap < 16 ? 'een' : 'twee'}${stap % 4 ? '' : ' tel'}" data-rij="${rij}" data-stap="${stap}" aria-pressed="${Boolean(bits & (1 << rij))}" aria-label="${naam || g.naam}, stap ${stap + 1}"></button>`).join('')}</div>`;
+      return `<div class="rij${rijen === 1 ? ' enkel' : ''}"><span>${naam || 'Tik'}</span>${s.stappen.map((bits, stap) => `<button type="button" tabindex="-1" class="cel ${stap < 16 ? 'een' : 'twee'}${stap % 4 ? '' : ' tel'}${s.zacht[stap] ? ' zacht' : ''}" data-rij="${rij}" data-stap="${stap}" aria-pressed="${Boolean(bits & (1 << rij))}" aria-label="${naam || g.naam}, stap ${stap + 1}"></button>`).join('')}</div>`;
     }).join('');
     cellen = Array.from({ length: M.STAPPEN }, (_, stap) => [...raster.querySelectorAll(`[data-stap="${stap}"]`)]);
     raster.querySelector(`.cel[data-stap="${16 * raster.dataset.deel}"]`).tabIndex = 0;
@@ -342,7 +345,7 @@
     $('toetsen').innerHTML = (drums || TOETSEN).map((_, n) => {
       const s = drums ? lied.sporen[drums[n]] : nu();
       const naam = drums ? geluidVan(s).naam : M.rijNaam(lied, geluidVan(s).soort, n);
-      const kleur = s.kleur === 2 ? KLEUREN[0] : kleurVan(s); // wit valt niet op op een witte toets
+      const kleur = s.kleur === 2 ? KLEUREN[0] : kleurVan(s); // lichtgrijs valt niet op op een lichte toets
       return `<button type="button" class="toets${drums ? ' drum' : ''}" data-n="${n}" style="--kleur:${kleur}">${naam}<small>${TOETSEN[n].toUpperCase()}</small></button>`;
     }).join('');
     const laatste = TOETSEN[(drums || TOETSEN).length - 1].toUpperCase();
@@ -390,14 +393,19 @@
   }
   $('sfeer').addEventListener('change', (e) => { stand(); lied.sfeer = e.target.value; toonLied(); toonRaster(); toonToetsen(); klaar(); });
   $('toonsoort').addEventListener('change', (e) => { stand(); lied.transp = Number(e.target.value); toonRaster(); toonToetsen(); klaar(); });
-  $('verras').addEventListener('click', () => {
+  $('genre').innerHTML = knoppen(Object.fromEntries(Object.entries(M.GENRES).map(([k, g]) => [k, g.naam])));
+  $('genre').addEventListener('click', (e) => { if (e.target.dataset.k) speelLied(M.genre(e.target.dataset.k)); });
+  $('verras').addEventListener('click', () => speelLied(M.verras()));
+  // Wisselt van nummer; wat je met de muis opnam, gaat mee.
+  function speelLied(nieuw) {
     stand();
-    const nieuw = M.verras();
     if (modus === 'bewegen') nieuw.sporen.push(...lied.sporen.filter((s) => s.muis).slice(0, M.MEESTE - nieuw.sporen.length));
+    gekozen = 0;
     laad(nieuw);
+    bewegen.kiesHand();
     speel(true);
-  });
-  $('opnieuw').addEventListener('click', () => { stand(); if (speler) speel(false); gekozen = 0; laad(M.nieuwLied()); });
+  }
+  $('opnieuw').addEventListener('click', () => { stand(); if (speler) speel(false); gekozen = 0; laad(M.genre(lied.genre || 'house')); });
   const maakOngedaan = () => { const vorig = verleden.pop(); if (vorig) laad(M.vanTekst(vorig)); };
   $('terug').addEventListener('click', maakOngedaan);
 
@@ -405,8 +413,8 @@
 
   let biebDoel = 'toevoegen';
   let biebKeuze = null;
-  $('bieb-lijst').innerHTML = Object.entries(B.GROEPEN).map(([groep, naam], n) => `<h3>${naam}</h3><div>${Object.entries(M.GELUIDEN).filter(([, g]) => g.groep === groep)
-    .map(([id, g]) => `<button type="button" data-id="${id}" aria-pressed="false" style="--kleur:${KLEUREN[n === 2 ? 7 : n]}">${teken24(g.vorm)}<span>${g.naam}</span></button>`).join('')}</div>`).join('');
+  $('bieb-lijst').innerHTML = Object.entries(B.GROEPEN).map(([groep, naam]) => `<h3>${naam}</h3><div>${Object.entries(M.GELUIDEN).filter(([, g]) => g.groep === groep)
+    .map(([id, g]) => `<button type="button" data-id="${id}" aria-pressed="false">${g.naam}</button>`).join('')}</div>`).join('');
 
   function openBieb(doel) {
     biebDoel = doel;
@@ -440,7 +448,7 @@
       const oud = nu();
       const s = M.nieuwSpoor(biebKeuze, oud.kleur);
       for (const k of ['aan', 'beweging', 'ronde', 'hoek', 'afstand', 'hoogte', 'andersom']) s[k] = oud[k];
-      if (geluidVan(oud).soort === geluidVan(s).soort) s.stappen = oud.stappen;
+      if (geluidVan(oud).soort === geluidVan(s).soort) { s.stappen = oud.stappen; s.zacht = oud.zacht; }
       lied.sporen[gekozen] = s;
     }
     $('bibliotheek').close();
@@ -541,16 +549,29 @@
 
   // ---- patroon ----
 
-  const patroonKnop = (id, maak) => $(id).addEventListener('click', () => { stand(); nu().stappen = maak(nu()); toonRaster(); klaar(); });
+  const verschuif = {
+    'naar-links': (l) => [...l.slice(1), l[0]],
+    'naar-rechts': (l) => [l.at(-1), ...l.slice(0, -1)],
+    herhaal: (l) => [...l.slice(0, 16), ...l.slice(0, 16)],
+  };
+  const patroonKnop = (id, maak) => $(id).addEventListener('click', () => {
+    stand();
+    const s = nu();
+    // Het patroon en zijn zachte slagen horen samen; een nieuw patroon begint zonder.
+    const deel = verschuif[id];
+    s.stappen = maak(s);
+    s.zacht = deel ? deel(s.zacht) : s.zacht.map(() => 0);
+    toonRaster(); klaar();
+  });
   patroonKnop('patroon', (s) => {
     const { patronen } = geluidVan(s);
     s.patroon = (s.patroon + 1) % patronen.length;
     return patronen[s.patroon].slice();
   });
   patroonKnop('dobbel', (s) => M.dobbel(s));
-  patroonKnop('naar-links', (s) => [...s.stappen.slice(1), s.stappen[0]]);
-  patroonKnop('naar-rechts', (s) => [s.stappen.at(-1), ...s.stappen.slice(0, -1)]);
-  patroonKnop('herhaal', (s) => [...s.stappen.slice(0, 16), ...s.stappen.slice(0, 16)]);
+  patroonKnop('naar-links', (s) => verschuif['naar-links'](s.stappen));
+  patroonKnop('naar-rechts', (s) => verschuif['naar-rechts'](s.stappen));
+  patroonKnop('herhaal', (s) => verschuif.herhaal(s.stappen));
   patroonKnop('wis', (s) => s.stappen.map(() => 0));
   $('raster').dataset.deel = 0;
   $('deel').addEventListener('click', (e) => {
@@ -568,10 +589,25 @@
     const { stappen } = nu();
     if (Boolean(stappen[stap] & (1 << rij)) === aan) return;
     stappen[stap] ^= 1 << rij;
+    if (!stappen[stap]) maakZacht(stap, false);
     cel.setAttribute('aria-pressed', aan);
     if (aan && !loopt()) proef(rij);
     klaar();
   }
+  // Een zachte slag brengt leven in een ritme. Geldt voor alle noten op die stap.
+  function maakZacht(stap, zacht) {
+    nu().zacht[stap] = zacht ? 1 : 0;
+    for (const c of cellen[stap]) c.classList.toggle('zacht', zacht);
+  }
+  $('raster').addEventListener('contextmenu', (e) => {
+    if (!e.target.classList.contains('cel')) return;
+    e.preventDefault();
+    if (!isAan(e.target)) return;
+    stand();
+    const stap = Number(e.target.dataset.stap);
+    maakZacht(stap, !nu().zacht[stap]);
+    klaar();
+  });
   const isAan = (cel) => cel.getAttribute('aria-pressed') === 'true';
   $('raster').addEventListener('pointerdown', (e) => {
     if (!e.target.classList.contains('cel') || e.button) return;
@@ -626,6 +662,7 @@
     const spoor = lied.sporen[i];
     if (!(spoor.stappen[stap] & (1 << rij))) {
       spoor.stappen[stap] |= 1 << rij;
+      spoor.zacht[stap] = 0;
       if (nogTeSpelen) s.overslaan.add(`${i}:${rij}:${stap}`); // je hoorde hem al
     }
     spoor.aan = true;
@@ -711,7 +748,7 @@
     b.className = 'bol';
     b.style.setProperty('--kleur', kleurVan(s));
     b.setAttribute('aria-label', `${naam} verplaatsen, gebruik de pijltjestoetsen`);
-    b.innerHTML = teken24(geluidVan(s).vorm);
+    b.append(Object.assign(document.createElement('span'), { textContent: naam }));
     $('kamer').append(b);
 
     let bezig = false;
@@ -800,7 +837,7 @@
       if (!s.aan) { staart.length = 0; return; }
       const p = waar(i);
       const [x, y] = px(p);
-      bollen[i].style.transform = `translate(${x}px, ${y}px) scale(${(1 + p.y * 0.4 + (rustig.matches ? 0 : stoot[i] * 0.35)).toFixed(3)})`;
+      bollen[i].style.transform = `translate(${x}px, ${y}px) scale(${(1 + p.y * 0.3 + (rustig.matches ? 0 : stoot[i] * 0.2)).toFixed(3)})`;
       if (rustig.matches) return;
       staart.push([x, y]);
       if (staart.length > 40) staart.shift();
@@ -808,19 +845,19 @@
       pen.lineCap = 'round';
       for (let n = 1; n < staart.length; n++) {
         if (Math.hypot(staart[n][0] - staart[n - 1][0], staart[n][1] - staart[n - 1][1]) > 40) continue;
-        pen.globalAlpha = (n / staart.length) * 0.5;
-        pen.lineWidth = (n / staart.length) * 9;
+        pen.globalAlpha = (n / staart.length) * 0.6;
+        pen.lineWidth = 2;
         pen.beginPath(); pen.moveTo(...staart[n - 1]); pen.lineTo(...staart[n]); pen.stroke();
       }
     });
-    pen.lineWidth = 3;
+    pen.lineWidth = 1.5;
     for (let n = golven.length - 1; n >= 0; n--) {
       const g = golven[n];
       g.leeftijd += dt * 1.6;
       if (g.leeftijd >= 1) { golven.splice(n, 1); continue; }
       pen.globalAlpha = (1 - g.leeftijd) * 0.8;
       pen.strokeStyle = g.kleur;
-      pen.beginPath(); pen.arc(...px(g.p), 18 + g.leeftijd * 46, 0, 7); pen.stroke();
+      pen.beginPath(); pen.arc(...px(g.p), 10 + g.leeftijd * 34, 0, 7); pen.stroke();
     }
     pen.globalAlpha = 1;
   }
@@ -893,5 +930,7 @@
   let begin = 'bewegen';
   try { if (localStorage.getItem(MODUS) === 'bouwen') begin = 'bouwen'; } catch { /* dan gewoon bewegen */ }
   zetModus(location.hash.startsWith('#lied=') ? 'bouwen' : begin); // een gedeeld nummer wil je horen zoals het is
+  if (matchMedia('(pointer: coarse)').matches) $('veld-kop').textContent = 'Tik één keer en veeg dan met je vinger';
+  if (verleden.length) meld('Je vorige nummer vind je terug met Ongedaan.', 6000);
   requestAnimationFrame(teken);
 })();
