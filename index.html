@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Synthbox</title>
-<meta name="claude:search" content="Synthbox is een muziekmaker in de browser. Je klikt op gekleurde vormen om drums, bas, akkoorden en synths te starten en sleept ze rond een hoofd voor 8D-geluid op een koptelefoon. Met een notenraster, toetsen om zelf te spelen en WAV-export. Beat maker, step sequencer, synthesizer, 8D audio.">
+<meta name="claude:search" content="Synthbox is een muziekmaker in de browser. Je kiest uit 64 drums, effecten en synths, klikt op gekleurde vormen om ze te laten spelen en sleept ze rond een hoofd voor 8D-geluid op een koptelefoon. Met een synth die je zelf bouwt, een notenraster, toetsen om live te spelen en WAV-export. Beat maker, step sequencer, synthesizer, 8D audio.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Maak muziek door op vormen te klikken en laat de geluiden rond je hoofd draaien.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='12' fill='%232233b0'/%3E%3Ccircle cx='12' cy='12' r='4' fill='%23fff'/%3E%3Ccircle cx='19' cy='7' r='3' fill='%23ffd23f'/%3E%3C/svg%3E">
@@ -13,8 +13,12 @@
 <header>
   <h1>Synthbox</h1>
   <button id="speel" class="speel" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg><span>Speel</span></button>
-  <label class="tempo" for="tempo">Tempo <output id="tempo-uit"></output><input id="tempo" type="range" min="60" max="160"></label>
-  <div id="sfeer" class="keuze" role="group" aria-label="Sfeer"></div>
+  <div class="lied">
+    <label class="schuif" for="tempo"><span>Tempo</span><output id="tempo-uit"></output><input id="tempo" type="range" min="60" max="180"></label>
+    <label class="schuif" for="swing"><span>Swing</span><output id="swing-uit"></output><input id="swing" type="range" min="0" max="1" step="0.05"></label>
+    <label class="kiezer" for="sfeer"><span>Sfeer</span><select id="sfeer"></select></label>
+    <label class="kiezer" for="toonsoort"><span>Toonsoort</span><select id="toonsoort"></select></label>
+  </div>
   <div class="acties">
     <button id="verras" type="button">Verras me</button>
     <button id="terug" type="button">Ongedaan maken</button>
@@ -25,7 +29,10 @@
 </header>
 
 <main>
-  <section id="geluiden" class="geluiden" aria-label="Geluiden"></section>
+  <section class="geluiden-vak" aria-label="Geluiden">
+    <div id="geluiden" class="geluiden"></div>
+    <button id="voegtoe" type="button" class="voegtoe">Geluid toevoegen</button>
+  </section>
 
   <section class="kamer-vak" aria-label="Ruimte rond je hoofd">
     <div id="kamer" class="kamer">
@@ -48,18 +55,49 @@
 
   <section id="paneel" class="paneel" aria-labelledby="gekozen">
     <h2 id="gekozen"></h2>
-    <div id="klank-vak">
-      <h3 id="kop-klank">Synthklank</h3>
-      <div id="klank" class="keuze" role="group" aria-labelledby="kop-klank"></div>
+    <div class="rij-knoppen">
+      <button id="vervang" type="button">Vervang</button>
+      <button id="kopie" type="button">Kopieer</button>
+      <button id="verwijder" type="button">Verwijder</button>
     </div>
-    <h3 id="kop-beweging">Beweging</h3>
-    <div id="beweging" class="keuze" role="group" aria-labelledby="kop-beweging"></div>
-    <div id="schuiven"></div>
+    <div id="schuif-volume"></div>
+    <div id="tabs" class="keuze tabs" role="tablist" aria-label="Instellingen">
+      <button type="button" role="tab" id="tab-klank" aria-controls="vak-klank" data-k="klank">Klank</button>
+      <button type="button" role="tab" id="tab-ruimte" aria-controls="vak-ruimte" data-k="ruimte">8D</button>
+      <button type="button" role="tab" id="tab-effect" aria-controls="vak-effect" data-k="effect">Effecten</button>
+    </div>
+    <div id="vak-klank" role="tabpanel" aria-labelledby="tab-klank">
+      <div id="synth">
+        <label class="kiezer" for="klank"><span>Synthklank</span><select id="klank"></select></label>
+        <div id="bouwer"></div>
+        <form id="eigen" class="eigen">
+          <input id="eigen-naam" type="text" maxlength="24" placeholder="Naam van je klank" aria-label="Naam van je klank" autocomplete="off">
+          <button type="submit">Bewaar klank</button>
+        </form>
+        <div class="rij-knoppen">
+          <button id="herstel" type="button">Herstel klank</button>
+          <button id="wis-eigen" type="button">Wis mijn klank</button>
+        </div>
+      </div>
+      <div id="schuif-klank"></div>
+    </div>
+    <div id="vak-ruimte" role="tabpanel" aria-labelledby="tab-ruimte">
+      <div id="beweging" class="keuze" role="group" aria-label="Beweging"></div>
+      <div id="schuif-ruimte"></div>
+      <button id="andersom" type="button" class="schakel" aria-pressed="false">Andere kant op</button>
+    </div>
+    <div id="vak-effect" role="tabpanel" aria-labelledby="tab-effect">
+      <div id="schuif-effect"></div>
+    </div>
   </section>
 
   <section class="raster-vak" aria-label="Patroon">
     <div class="raster-kop">
       <button id="patroon" type="button">Ander patroon</button>
+      <button id="dobbel" type="button">Willekeurig</button>
+      <button id="naar-links" type="button">Schuif links</button>
+      <button id="naar-rechts" type="button">Schuif rechts</button>
+      <button id="herhaal" type="button">Deel 1 herhalen</button>
       <button id="wis" type="button">Wis patroon</button>
       <div id="deel" class="keuze deel" role="group" aria-label="Deel van het patroon"><button type="button" aria-pressed="true">Deel 1</button><button type="button" aria-pressed="false">Deel 2</button></div>
     </div>
@@ -75,7 +113,19 @@
     <div id="toetsen" class="toetsen"></div>
   </section>
 </main>
+<dialog id="bibliotheek" aria-labelledby="bieb-kop">
+  <div class="bieb-kop">
+    <h2 id="bieb-kop"></h2>
+    <p>Klik op een geluid om het te horen.</p>
+  </div>
+  <div id="bieb-lijst" class="bieb-lijst"></div>
+  <div class="bieb-voet">
+    <button id="bieb-sluit" type="button">Sluit</button>
+    <button id="bieb-ok" type="button" class="hoofdknop"></button>
+  </div>
+</dialog>
 <p id="melding" class="melding" role="status"></p>
+<script src="js/geluiden.js"></script>
 <script src="js/muziek.js"></script>
 <script src="js/geluid.js"></script>
 <script src="js/app.js"></script>

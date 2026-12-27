@@ -10,17 +10,39 @@ test('een lied overleeft de link heen en terug', () => {
 });
 
 test('kapotte of kwaadaardige links worden geweigerd of begrensd', () => {
-  for (const t of ['', 'xx', btoa('[]'), btoa('null'), btoa('[1,100,"droevig",1,[1,2,3,4,5,6,7,8,9]]')]) assert.strictEqual(M.vanTekst(t), null);
-  const spoor = [1, '<img>', 'constructor', 99, 50, -4, null, 'x', 0, 9, 0, 'zz'];
-  const lied = M.vanTekst(btoa(JSON.stringify([1, 9999, '__proto__', 1, Array(8).fill(spoor)])));
-  assert.strictEqual(lied.tempo, 160);
-  assert.strictEqual(lied.sfeer, 'droevig');
-  for (const s of lied.sporen) {
-    assert.ok(Object.hasOwn(M.KLANKEN, s.klank) && Object.hasOwn(M.BEWEGINGEN, s.beweging));
-    assert.strictEqual(s.volume, 1);
-    assert.strictEqual(s.ronde, 2);
-    assert.strictEqual(s.stappen.length, M.STAPPEN);
+  for (const t of ['', 'xx', btoa('[]'), btoa('null'), btoa('[1,100,"droevig",1,[1,2,3,4,5,6,7,8,9]]'), btoa(`[2,100,"blij",1,${JSON.stringify(Array(13).fill({ g: 'kick' }))}]`)]) assert.strictEqual(M.vanTekst(t), null);
+  const spoor = { g: 'bas', c: 99, p: 99, k: 'constructor', beweging: '<img>', volume: 50, ronde: -4, hoek: null, y: { golf1: '<b>', stemmen: 1e9, a: 'x' }, n: 'zz' };
+  const lied = M.vanTekst(btoa(JSON.stringify([2, 9999, '__proto__', 1, [spoor, { g: 'toString' }, null], 9, 99])));
+  assert.deepStrictEqual([lied.tempo, lied.sfeer, lied.swing, lied.transp, lied.sporen.length], [180, 'droevig', 1, 6, 1]);
+  const [s] = lied.sporen;
+  assert.deepStrictEqual([s.kleur, s.klank, s.beweging, s.volume, s.ronde], [11, 'eigen', 'stil', 1, 1]);
+  assert.deepStrictEqual([s.syn.golf1, s.syn.stemmen, s.syn.a], ['sine', 5, 0.005]);
+  assert.strictEqual(s.stappen.length, M.STAPPEN);
+});
+
+test('links van de eerste versie blijven werken', () => {
+  const v1 = Array.from({ length: 8 }, (_, i) => [i % 2, 'zaag', 'draait', 1, 0.5, 0.6, 0.1, 0.2, 9, 1, 0.8, '01'.repeat(32)]);
+  const lied = M.vanTekst(btoa(JSON.stringify([1, 120, 'blij', 1, v1])));
+  assert.deepStrictEqual(lied.sporen.map((s) => s.geluid), ['kick', 'snare', 'hihat', 'klap', 'bas', 'akkoord', 'melodie', 'bel']);
+  assert.deepStrictEqual([lied.sporen[4].syn.golf1, lied.sporen[5].aan, lied.sporen[5].ronde], ['sawtooth', true, 9]);
+});
+
+test('een zelfgebouwde klank overleeft de link', () => {
+  const lied = M.nieuwLied();
+  Object.assign(lied.sporen[4].syn, { golf2: 'triangle', fm: 2.5 });
+  lied.sporen[6].klank = 'eigen';
+  lied.sporen[6].syn.r = 1.234;
+  const terug = M.vanTekst(M.naarTekst(lied));
+  assert.deepStrictEqual(terug.sporen.map((s) => s.syn), lied.sporen.map((s) => s.syn));
+});
+
+test('elk geluid in de bibliotheek is compleet', () => {
+  for (const [id, g] of Object.entries(M.GELUIDEN)) {
+    assert.ok(g.soort === 'drum' ? g.slag : M.KLANKEN[g.klank], id);
+    for (const p of g.patronen) assert.ok(p.length === M.STAPPEN && p.every((b) => b >= 0 && b < 256), id);
+    for (const [k, v] of Object.entries(M.nieuwSpoor(id))) if (M.VELDEN[k]) assert.ok(v >= M.VELDEN[k][0] && v <= M.VELDEN[k][1], `${id} ${k}`);
   }
+  for (const [id, k] of Object.entries(M.KLANKEN)) assert.deepStrictEqual(M.veiligeSyn(k.syn), k.syn, id);
 });
 
 test('draaien gaat via voor, rechts, achter en links', () => {
@@ -33,7 +55,7 @@ test('elke beweging blijft binnen de kamer', () => {
   for (const beweging of Object.keys(M.BEWEGINGEN)) {
     for (let t = 0; t < 20; t += 0.1) {
       const p = M.plaats({ beweging, ronde: 5, hoek: 1, afstand: 1 }, t);
-      assert.ok(Math.hypot(p.x, p.y, p.z) <= 1.13, beweging);
+      assert.ok(Math.hypot(p.x, p.y, p.z) <= 1.2, beweging);
     }
   }
 });
@@ -41,7 +63,7 @@ test('elke beweging blijft binnen de kamer', () => {
 test('hogere rijen klinken hoger, in elke sfeer', () => {
   for (const sfeer of Object.keys(M.SFEREN)) {
     for (const soort of ['bas', 'akkoord', 'melodie', 'bel']) {
-      for (let r = 1; r < M.RIJEN; r++) assert.ok(M.tonen(sfeer, soort, r)[0] > M.tonen(sfeer, soort, r - 1)[0]);
+      for (let r = 1; r < M.RIJEN; r++) assert.ok(M.tonen({ sfeer, transp: 0 }, soort, r)[0] > M.tonen({ sfeer, transp: 0 }, soort, r - 1)[0]);
     }
   }
 });

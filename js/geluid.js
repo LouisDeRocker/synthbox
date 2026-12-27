@@ -4,22 +4,13 @@
   const M = root.Muziek;
   const KAMER = 3; // straal van de kamer in "meter" voor de 3D-berekening
   const BEWEEG = 0.05; // om de 50 ms een nieuwe plaats
-
-  // Een synthklank is een lijstje oscillatoren met een omhullende (a, d, s, r) en soms een filter of FM.
-  const SYNTHS = {
-    zacht: { osc: [['sine', 1, 0, 0.7], ['triangle', 1, 4, 0.4]], a: 0.01, d: 0.3, s: 0.5, r: 0.25, sterk: 0.6 },
-    zaag: { osc: [['sawtooth', 1, -8, 0.5], ['sawtooth', 1, 8, 0.5]], filter: [6, 2, 0.25, 2], a: 0.005, d: 0.3, s: 0.6, r: 0.15, sterk: 0.42 },
-    blok: { osc: [['square', 1, 0, 1]], a: 0.002, d: 0.12, s: 0.45, r: 0.08, sterk: 0.26 },
-    zuur: { osc: [['sawtooth', 1, 0, 0.8], ['square', 0.5, 0, 0.35]], filter: [14, 2.5, 0.12, 9], a: 0.003, d: 0.25, s: 0.7, r: 0.08, sterk: 0.42 },
-    orgel: { osc: [['sine', 1, 0, 0.6], ['sine', 2, 0, 0.35], ['sine', 3, 0, 0.2], ['sine', 4, 0, 0.12]], a: 0.015, d: 0.1, s: 0.9, r: 0.12, sterk: 0.42 },
-    bel: { osc: [['sine', 1, 0, 1]], fm: [3.5, 4, 0.5], a: 0.002, d: 0.5, s: 0.05, r: 0.9, sterk: 0.5 },
-    ruimte: { osc: [['sawtooth', 1, -14, 0.35], ['sawtooth', 1, 13, 0.35], ['triangle', 0.5, 0, 0.4]], filter: [2, 5, 0.6, 1], a: 0.18, d: 0.5, s: 0.8, r: 0.9, sterk: 0.34 },
-  };
+  const WOBBELS = [8, 4, 3, 2, 1]; // duur van één wobbel in stappen
 
   const hz = (midi) => 440 * 2 ** ((midi - 69) / 12);
+  const hoogstens = (f) => Math.min(18000, Math.max(20, f));
 
-  function ruis(ctx) {
-    const b = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+  function ruisBuffer(ctx) {
+    const b = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const d = b.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     return b;
@@ -35,6 +26,8 @@
     return b;
   }
 
+  const boog = (sterk, top) => Float32Array.from({ length: 2049 }, (_, i) => Math.tanh((i / 1024 - 1) * sterk) * top);
+
   class Speler {
     constructor(ctx, lied) {
       this.ctx = ctx;
@@ -43,29 +36,29 @@
       this.stap = 0;
       this.volgende = 0;
       this.bewogenTot = 0;
-      this.start = lied.sporen.map(() => 0); // tijdstip waarop de beweging van elk geluid begon
-      this.vast = lied.sporen.map(() => false); // wordt net versleept
-      this.tikken = []; // geplande tikken voor het scherm: { spoor, stap, tijd }
+      this.kanalen = [];
+      this.tikken = []; // geplande tikken voor het scherm: { spoor, tijd }
       this.stappen = []; // geplande stappen: { stap, tijd }
       this.overslaan = new Set();
       this.bouw();
+      this.stelIn(true);
     }
 
     bouw() {
       const c = this.ctx;
-      this.ruis = ruis(c);
+      this.ruis = ruisBuffer(c);
       this.uit = c.createGain();
       this.uit.gain.value = 0.55;
       const rem = c.createDynamicsCompressor();
       rem.threshold.value = -10; rem.ratio.value = 8; rem.attack.value = 0.003; rem.release.value = 0.15;
       // Vangt de laatste pieken zacht op, zodat luide mixen niet kraken.
       const zacht = c.createWaveShaper();
-      zacht.curve = Float32Array.from({ length: 2049 }, (_, i) => Math.tanh((i / 1024 - 1) * 1.5) * 0.95);
+      zacht.curve = boog(1.5, 0.95);
       this.uit.connect(rem).connect(zacht).connect(c.destination);
 
-      const galm = c.createConvolver();
-      galm.buffer = galmBuffer(c);
-      galm.connect(this.uit);
+      this.galm = c.createConvolver();
+      this.galm.buffer = galmBuffer(c);
+      this.galm.connect(this.uit);
 
       this.echo = c.createDelay(2);
       const terug = c.createGain();
@@ -74,42 +67,81 @@
       demp.type = 'lowpass'; demp.frequency.value = 3200;
       this.echo.connect(demp).connect(terug).connect(this.echo);
       demp.connect(this.uit);
+      this.vervorming = boog(3, 1);
+    }
 
-      this.kanalen = this.lied.sporen.map(() => {
-        const k = { in: c.createGain(), filter: c.createBiquadFilter(), volume: c.createGain(), rond: c.createGain(), recht: c.createGain(), galm: c.createGain(), echo: c.createGain(), pan: c.createPanner() };
-        k.filter.type = 'lowpass'; k.filter.Q.value = 0.3;
-        Object.assign(k.pan, { panningModel: 'HRTF', distanceModel: 'inverse', refDistance: 1, rolloffFactor: 0.5 });
-        k.in.connect(k.filter).connect(k.volume);
-        k.volume.connect(k.rond).connect(k.pan).connect(this.uit);
-        k.volume.connect(k.recht).connect(this.uit);
-        k.volume.connect(k.galm).connect(galm);
-        k.volume.connect(k.echo).connect(this.echo);
-        return k;
-      });
-      this.stelIn(true);
-      this.beweeg(c.currentTime);
+    // De geluidsketen van één geluid:
+    // in > vervorming > filters > pompen > volume > plaats in de ruimte, met zijpaden naar galm en echo.
+    maakKanaal(spoor) {
+      const c = this.ctx;
+      const k = { start: c.currentTime, vast: false, laatste: null };
+      for (const naam of ['in', 'puur', 'voor', 'vuil', 'pomp', 'volume', 'rond', 'recht', 'galm', 'echo']) k[naam] = c.createGain();
+      k.vorm = c.createWaveShaper();
+      k.vorm.curve = this.vervorming;
+      k.filter = c.createBiquadFilter();
+      k.filter.type = 'lowpass'; k.filter.Q.value = 0.3;
+      k.laag = c.createBiquadFilter();
+      k.laag.type = 'highpass'; k.laag.Q.value = 0.3;
+      k.pan = c.createPanner();
+      Object.assign(k.pan, { panningModel: 'HRTF', distanceModel: 'inverse', refDistance: 1, rolloffFactor: 0.5 });
+      k.in.connect(k.puur).connect(k.laag);
+      k.in.connect(k.voor).connect(k.vorm).connect(k.vuil).connect(k.laag);
+      k.laag.connect(k.filter).connect(k.pomp).connect(k.volume);
+      k.volume.connect(k.rond).connect(k.pan).connect(this.uit);
+      k.volume.connect(k.recht).connect(this.uit);
+      k.volume.connect(k.galm).connect(this.galm);
+      k.volume.connect(k.echo).connect(this.echo);
+      const p = M.plaats(spoor, 0);
+      for (const as of ['x', 'y', 'z']) k.pan[`position${as.toUpperCase()}`].setValueAtTime(p[as] * KAMER, c.currentTime);
+      return k;
+    }
+
+    sluitKanaal(k) {
+      for (const naam of ['pan', 'recht', 'galm', 'echo']) k[naam].disconnect();
+    }
+
+    verwijder(i) {
+      this.sluitKanaal(this.kanalen.splice(i, 1)[0]);
+      this.tikken = [];
+      this.overslaan.clear();
+    }
+
+    stelKanaal(k, s, meteen) {
+      const t = this.ctx.currentTime;
+      const zet = (param, v) => (meteen ? (param.value = v) : param.setTargetAtTime(v, t, 0.02));
+      zet(k.puur.gain, 1 - s.vervorm);
+      zet(k.voor.gain, 1 + s.vervorm * 12);
+      zet(k.vuil.gain, s.vervorm * 0.45);
+      zet(k.volume.gain, s.volume ** 1.5 * 1.4);
+      zet(k.filter.frequency, Math.min(this.ctx.sampleRate / 2.1, 200 * 2 ** (s.helder * 6.6)));
+      zet(k.laag.frequency, 10 * 2 ** (s.laagweg * 8));
+      zet(k.galm.gain, s.galm * 0.5);
+      zet(k.echo.gain, s.echo * 0.7);
+      zet(k.rond.gain, this.lied.ruimte ? 1.5 : 0);
+      zet(k.recht.gain, this.lied.ruimte ? 0 : 0.8);
     }
 
     // Zet alle knoppen van het lied over op de geluidsketen.
     stelIn(meteen) {
-      const t = this.ctx.currentTime;
-      const zet = (param, v) => (meteen ? (param.value = v) : param.setTargetAtTime(v, t, 0.02));
       this.stapDuur = 60 / this.lied.tempo / 4;
-      zet(this.echo.delayTime, this.stapDuur * 3);
+      this.echo.delayTime.setTargetAtTime(this.stapDuur * 3, this.ctx.currentTime, meteen ? 0.001 : 0.02);
+      while (this.kanalen.length > this.lied.sporen.length) this.verwijder(this.kanalen.length - 1);
       this.lied.sporen.forEach((s, i) => {
-        const k = this.kanalen[i];
-        zet(k.volume.gain, s.volume ** 1.5 * 1.4);
-        zet(k.filter.frequency, Math.min(this.ctx.sampleRate / 2.1, 200 * 2 ** (s.helder * 6.6)));
-        zet(k.galm.gain, s.galm * 0.5);
-        zet(k.echo.gain, s.echo * 0.7);
-        zet(k.rond.gain, this.lied.ruimte ? 1.5 : 0);
-        zet(k.recht.gain, this.lied.ruimte ? 0 : 0.8);
+        const nieuw = !this.kanalen[i];
+        if (nieuw) this.kanalen[i] = this.maakKanaal(s);
+        this.stelKanaal(this.kanalen[i], s, meteen || nieuw);
       });
+    }
+
+    herstart() {
+      for (const k of this.kanalen) k.start = this.ctx.currentTime;
     }
 
     plaats(i, t) {
       const s = this.lied.sporen[i];
-      return M.plaats(this.vast[i] ? { ...s, beweging: 'stil' } : s, Math.max(0, t - this.start[i]));
+      const k = this.kanalen[i];
+      if (!k) return M.plaats(s, 0);
+      return M.plaats(k.vast ? { ...s, beweging: 'stil' } : s, Math.max(0, t - k.start));
     }
 
     // Plan de plaatsen van alle geluiden tot tijdstip `tot`.
@@ -126,112 +158,181 @@
       }
     }
 
-    // ---- stemmen ----
+    // ---- drums en effecten ----
 
-    osc(type, freq, t, eind, doel, detune = 0) {
-      const o = this.ctx.createOscillator();
-      o.type = type; o.frequency.value = freq; o.detune.value = detune;
-      o.connect(doel); o.start(t);
-      if (eind) o.stop(eind);
-      return o;
-    }
-
-    klop(t, top, duur, doel) {
+    // Volumeverloop van een slag: eventueel aanzwellen, dan uitsterven.
+    klop(t, top, duur, op, doel) {
       const g = this.ctx.createGain();
-      g.gain.setValueAtTime(top, t);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + duur);
+      if (op) {
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(top, t + op);
+      } else g.gain.setValueAtTime(top, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(duur, op + 0.01));
       g.connect(doel);
       return g;
     }
 
-    ruisje(t, duur, type, freq, q, doel) {
-      const b = this.ctx.createBufferSource();
-      const f = this.ctx.createBiquadFilter();
-      b.buffer = this.ruis; f.type = type; f.frequency.value = freq; f.Q.value = q;
-      b.connect(f).connect(doel);
-      b.start(t, Math.random() * 0.5, duur);
-    }
-
-    drum(id, t, doel) {
-      if (id === 'kick') {
-        const o = this.osc('sine', 150, t, t + 0.45, this.klop(t, 0.62, 0.42, doel));
-        o.frequency.setValueAtTime(150, t);
-        o.frequency.exponentialRampToValueAtTime(46, t + 0.11);
-        this.ruisje(t, 0.02, 'highpass', 2000, 0.5, this.klop(t, 0.25, 0.02, doel));
-      } else if (id === 'snare') {
-        this.osc('triangle', 190, t, t + 0.15, this.klop(t, 0.5, 0.13, doel));
-        this.ruisje(t, 0.2, 'highpass', 1400, 0.6, this.klop(t, 0.6, 0.19, doel));
-      } else if (id === 'hihat') {
-        this.ruisje(t, 0.07, 'highpass', 7500, 0.8, this.klop(t, 1.3, 0.06, doel));
-      } else {
-        for (const [na, top, duur] of [[0, 1.6, 0.012], [0.012, 1.6, 0.012], [0.025, 2.2, 0.16]]) {
-          this.ruisje(t + na, duur, 'bandpass', 1500, 1.1, this.klop(t + na, top, duur, doel));
+    drum(slag, s, t, doel) {
+      const c = this.ctx;
+      const hoog = 2 ** (s.toon / 12);
+      const lang = s.lengte;
+      for (const [golf, van, naar, glij, duur, top, wacht = 0, op = 0] of slag.toon || []) {
+        const o = c.createOscillator();
+        const b = t + wacht * lang;
+        o.type = golf;
+        o.frequency.setValueAtTime(hoogstens(van * hoog), b);
+        // De tik van een drum blijft kort; lange effecten rekken helemaal mee.
+        o.frequency.exponentialRampToValueAtTime(hoogstens(naar * hoog), b + glij * (glij > 0.15 ? lang : 1));
+        o.connect(this.klop(b, top, duur * lang, op * lang, doel));
+        o.start(b); o.stop(b + duur * lang + 0.05);
+      }
+      for (const [soort, van, naar, q, duur, top, wacht = 0, op = 0] of slag.ruis || []) {
+        const b = c.createBufferSource();
+        const f = c.createBiquadFilter();
+        const n = t + wacht * lang;
+        b.buffer = this.ruis; b.loop = true;
+        f.type = soort; f.Q.value = q;
+        f.frequency.setValueAtTime(hoogstens(van * hoog), n);
+        if (naar !== van) f.frequency.exponentialRampToValueAtTime(hoogstens(naar * hoog), n + (op || duur) * lang);
+        b.connect(f).connect(this.klop(n, top, duur * lang, op * lang, doel));
+        b.start(n, Math.random()); b.stop(n + duur * lang + 0.05);
+      }
+      if (slag.metaal) {
+        const [tonen, onder, duur, top] = slag.metaal;
+        const f = c.createBiquadFilter();
+        f.type = 'highpass'; f.frequency.value = hoogstens(onder * hoog);
+        f.connect(this.klop(t, top, duur * lang, 0, doel));
+        for (const freq of tonen) {
+          const o = c.createOscillator();
+          o.type = 'square'; o.frequency.value = hoogstens(freq * hoog);
+          o.connect(f); o.start(t); o.stop(t + duur * lang + 0.05);
         }
       }
     }
 
+    // ---- synth ----
+
     // Speelt één toon en geeft een functie terug die hem loslaat.
-    toon(klank, midi, t, sterkte, doel) {
-      const s = SYNTHS[klank];
+    toon(y, midi, vorige, t, sterkte, doel) {
+      const c = this.ctx;
       const f = hz(midi);
-      const g = this.ctx.createGain();
+      const bronnen = [];
+      const stemmers = []; // alles wat vibrato krijgt
+      const gain = (v, naar) => { const g = c.createGain(); g.gain.value = v; if (naar) g.connect(naar); return g; };
+
+      const top = y.sterk * sterkte;
+      const g = gain(0, doel);
       g.gain.setValueAtTime(0, t);
-      g.gain.linearRampToValueAtTime(s.sterk * sterkte, t + s.a);
-      g.gain.setTargetAtTime(s.sterk * sterkte * s.s, t + s.a, s.d / 2);
-      let begin = g;
-      if (s.filter) {
-        const [van, naar, tijd, q] = s.filter;
-        const lp = this.ctx.createBiquadFilter();
-        lp.type = 'lowpass'; lp.Q.value = q;
-        lp.frequency.setValueAtTime(Math.min(16000, f * van), t);
-        lp.frequency.setTargetAtTime(Math.min(16000, f * naar), t, tijd);
-        lp.connect(g);
-        begin = lp;
+      g.gain.linearRampToValueAtTime(top, t + y.a);
+      g.gain.setTargetAtTime(top * y.s, t + y.a, y.d / 2);
+
+      const filter = c.createBiquadFilter();
+      filter.type = 'lowpass'; filter.Q.value = y.reso;
+      filter.frequency.setValueAtTime(hoogstens(f * 2 ** (y.open + y.veeg)), t);
+      if (y.veeg) filter.frequency.setTargetAtTime(hoogstens(f * 2 ** y.open), t, y.veegduur);
+      filter.connect(g);
+
+      const osc = (golf, freq, detune, naar) => {
+        const o = c.createOscillator();
+        o.type = golf; o.detune.value = detune;
+        if (y.glij > 0 && vorige && vorige !== midi) {
+          o.frequency.setValueAtTime(hoogstens(freq * 2 ** ((vorige - midi) / 12)), t);
+          o.frequency.exponentialRampToValueAtTime(hoogstens(freq), t + y.glij);
+        } else o.frequency.setValueAtTime(hoogstens(freq), t);
+        o.connect(naar); o.start(t);
+        bronnen.push(o); stemmers.push(o);
+        return o;
+      };
+
+      const dragers = [];
+      if (y.meng < 1) {
+        const deel = gain((1 - y.meng) / Math.sqrt(y.stemmen), filter);
+        for (let n = 0; n < y.stemmen; n++) {
+          const plek = y.stemmen === 1 ? (y.meng ? -1 : 0) : (n / (y.stemmen - 1)) * 2 - 1;
+          dragers.push(osc(y.golf1, f, plek * y.ontstem, deel));
+        }
       }
-      g.connect(doel);
-      const bronnen = s.osc.map(([type, maal, detune, deel]) => {
-        const deelGain = this.ctx.createGain();
-        deelGain.gain.value = deel;
-        deelGain.connect(begin);
-        return this.osc(type, f * maal, t, 0, deelGain, detune);
-      });
-      if (s.fm) {
-        const [maal, diep, uitsterf] = s.fm;
-        const m = this.ctx.createGain();
-        m.gain.setValueAtTime(f * diep, t);
-        m.gain.setTargetAtTime(0, t, uitsterf / 3);
-        for (const o of [...bronnen]) m.connect(o.frequency);
-        bronnen.push(this.osc('sine', f * maal, t, 0, m));
+      if (y.meng > 0) dragers.push(osc(y.golf2, f * 2 ** (y.interval / 12), y.stemmen === 1 ? y.ontstem : 0, gain(y.meng, filter)));
+
+      if (y.fm > 0) {
+        const m = gain(0);
+        m.gain.setValueAtTime(f * y.fm, t);
+        m.gain.setTargetAtTime(0, t, y.fmduur / 3);
+        for (const o of dragers) m.connect(o.frequency);
+        osc('sine', f * y.fmtoon, 0, m);
       }
+      if (y.ruis > 0) {
+        const b = c.createBufferSource();
+        b.buffer = this.ruis; b.loop = true;
+        b.connect(gain(y.ruis * 0.5, filter)); b.start(t, Math.random());
+        bronnen.push(b);
+      }
+      const golfje = (freq, diep, doelen) => {
+        const o = c.createOscillator();
+        o.frequency.value = freq;
+        const v = gain(diep);
+        o.connect(v); o.start(t);
+        for (const d of doelen) v.connect(d);
+        bronnen.push(o);
+      };
+      if (y.vibrato > 0) golfje(5.5, y.vibrato * 60, stemmers.map((o) => o.detune));
+      if (y.wobbel > 0) golfje(1 / (WOBBELS[y.wobbelsnel] * this.stapDuur), y.wobbel * 2400, [filter.detune]);
+
       return (los) => {
-        const eind = Math.max(los, t + s.a);
-        g.gain.setTargetAtTime(0, eind, s.r / 4);
-        for (const o of bronnen) o.stop(eind + s.r * 2);
+        const eind = Math.max(los, t + y.a);
+        g.gain.setTargetAtTime(0, eind, y.r / 4);
+        for (const b of bronnen) b.stop(eind + y.r * 2);
       };
     }
 
-    noot(i, rij, t) {
-      const { soort, id } = M.GELUIDEN[i];
-      const doel = this.kanalen[i].in;
-      if (soort === 'drum') { this.drum(id, t, doel); return () => {}; }
-      const lijst = M.tonen(this.lied.sfeer, soort, rij);
-      const los = lijst.map((m) => this.toon(this.lied.sporen[i].klank, m, t, soort === 'akkoord' ? 0.6 : 1, doel));
+    // Speelt één rij van een geluid op een kanaal.
+    klink(k, s, rij, t) {
+      const { soort, slag } = M.GELUIDEN[s.geluid];
+      if (slag) { this.drum(slag, s, t, k.in); return () => {}; }
+      const lijst = M.tonen(this.lied, soort, rij, s.octaaf);
+      const los = lijst.map((m, n) => this.toon(s.syn, m, k.laatste?.[n], t, soort === 'akkoord' ? 0.6 : 1, k.in));
+      k.laatste = lijst;
       return (wanneer) => los.forEach((f) => f(wanneer));
+    }
+
+    noot(i, rij, t) { return this.klink(this.kanalen[i], this.lied.sporen[i], rij, t); }
+
+    // Laat een geluid horen dat (nog) niet in het lied zit.
+    proef(s, rij, duur) {
+      if (this.proefKanaal) this.sluitKanaal(this.proefKanaal);
+      const k = (this.proefKanaal = this.maakKanaal({ ...s, beweging: 'stil', hoek: 0 }));
+      this.stelKanaal(k, s, true);
+      const t = this.ctx.currentTime + 0.02;
+      const drums = M.isDrum(s);
+      (drums ? [rij] : M.GELUIDEN[s.geluid].soort === 'akkoord' ? [0] : [0, 2, 4]).forEach((r, n) => {
+        this.klink(k, s, r, t + n * 0.16)(t + n * 0.16 + duur);
+      });
     }
 
     // ---- afspelen ----
 
-    speelStap(stap, t) {
+    speelStap(stap, basis) {
+      const t = basis + (stap % 2 ? this.lied.swing * 0.34 * this.stapDuur : 0);
+      let kick = false;
       this.lied.sporen.forEach((s, i) => {
         const bits = s.stappen[stap];
         if (!s.aan || !bits) return;
-        const { soort } = M.GELUIDEN[i];
+        const { soort, vorm, groep } = M.GELUIDEN[s.geluid];
+        if (groep === 'drums' && vorm === 'rond') kick = true;
         for (let rij = 0; rij < M.RIJEN; rij++) {
           if (!(bits & (1 << rij)) || this.overslaan.delete(`${i}:${rij}:${stap}`)) continue;
-          this.noot(i, rij, t)(t + M.lengte(s.stappen, stap, soort) * this.stapDuur * 0.92);
+          this.noot(i, rij, t)(t + M.lengte(s.stappen, stap, soort) * this.stapDuur * 0.92 * s.lengte);
         }
         this.tikken.push({ spoor: i, tijd: t });
       });
+      // Pompen: het geluid duikt even weg bij elke kick.
+      if (kick) this.lied.sporen.forEach((s, i) => {
+        if (!s.pomp) return;
+        const p = this.kanalen[i].pomp.gain;
+        p.setTargetAtTime(1 - s.pomp * 0.95, t, 0.006);
+        p.setTargetAtTime(1, t + 0.05, 0.09);
+      });
+      return t;
     }
 
     begin() {
@@ -255,8 +356,8 @@
       // Na een lange pauze (laptop dicht) niet alles tegelijk inhalen.
       if (this.volgende < nu - 0.2) this.volgende = nu + 0.05;
       while (this.volgende < nu + vooruit) {
-        this.speelStap(this.stap, this.volgende);
-        this.stappen.push({ stap: this.stap, tijd: this.volgende });
+        const tijd = this.speelStap(this.stap, this.volgende);
+        this.stappen.push({ stap: this.stap, tijd });
         this.stap = (this.stap + 1) % M.STAPPEN;
         this.volgende += this.stapDuur;
       }
