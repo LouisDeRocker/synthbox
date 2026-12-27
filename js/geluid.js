@@ -40,6 +40,10 @@
       this.tikken = []; // geplande tikken voor het scherm: { spoor, tijd }
       this.stappen = []; // geplande stappen: { stap, tijd }
       this.overslaan = new Set();
+      this.magSpelen = null; // (spoor) => bool, als iets anders dan de aan-knop beslist
+      this.opStap = null; // (stap, tijd, stapDuur), geroepen bij elke geplande stap
+      this.muis = null; // kanaal van het instrument dat je met de muis bespeelt
+      this.muisPlek = { x: 0, y: 0, z: -0.5 };
       this.bouw();
       this.stelIn(true);
     }
@@ -131,6 +135,7 @@
         if (nieuw) this.kanalen[i] = this.maakKanaal(s);
         this.stelKanaal(this.kanalen[i], s, meteen || nieuw);
       });
+      if (this.muis) this.stelKanaal(this.muis, this.muis.spoor);
     }
 
     herstart() {
@@ -149,13 +154,41 @@
       if (this.bewogenTot < this.ctx.currentTime - BEWEEG) this.bewogenTot = this.ctx.currentTime;
       while (this.bewogenTot <= tot) {
         const t = (this.bewogenTot += BEWEEG);
-        this.kanalen.forEach((k, i) => {
-          const p = this.plaats(i, t);
+        const zet = (k, p) => {
           k.pan.positionX.linearRampToValueAtTime(p.x * KAMER, t);
           k.pan.positionY.linearRampToValueAtTime(p.y * KAMER, t);
           k.pan.positionZ.linearRampToValueAtTime(p.z * KAMER, t);
-        });
+        };
+        this.kanalen.forEach((k, i) => zet(k, this.plaats(i, t)));
+        if (this.muis) zet(this.muis, this.muisPlek);
       }
+    }
+
+    // ---- spelen met de muis ----
+
+    pakMuis(spoor) {
+      this.laatMuisLos();
+      this.muis = this.maakKanaal(spoor);
+      this.muis.spoor = spoor;
+      this.stelKanaal(this.muis, spoor, true);
+    }
+
+    laatMuisLos() {
+      const k = this.muis;
+      this.muis = null;
+      if (!k) return;
+      // Even laten uitklinken in plaats van af te kappen.
+      k.volume.gain.setTargetAtTime(0, this.ctx.currentTime, 0.15);
+      setTimeout(() => this.sluitKanaal(k), 1000);
+    }
+
+    muisNoot(rij, t, sterkte, helder, duur) {
+      const k = this.muis;
+      if (!k) return;
+      k.filter.frequency.setTargetAtTime(200 * 2 ** (helder * 6.6), t, 0.03);
+      k.volume.gain.setTargetAtTime(k.spoor.volume ** 1.5 * 1.4 * sterkte, t, 0.02);
+      this.klink(k, k.spoor, rij, t)(t + duur);
+      this.tikken.push({ spoor: -1, tijd: t });
     }
 
     // ---- drums en effecten ----
@@ -316,7 +349,7 @@
       let kick = false;
       this.lied.sporen.forEach((s, i) => {
         const bits = s.stappen[stap];
-        if (!s.aan || !bits) return;
+        if (!bits || !(this.magSpelen ? this.magSpelen(i) : s.aan)) return;
         const { soort, vorm, groep } = M.GELUIDEN[s.geluid];
         if (groep === 'drums' && vorm === 'rond') kick = true;
         for (let rij = 0; rij < M.RIJEN; rij++) {
@@ -332,6 +365,7 @@
         p.setTargetAtTime(1 - s.pomp * 0.95, t, 0.006);
         p.setTargetAtTime(1, t + 0.05, 0.09);
       });
+      if (this.opStap) this.opStap(stap, t, this.stapDuur);
       return t;
     }
 

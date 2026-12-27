@@ -6,6 +6,7 @@
   const $ = (id) => document.getElementById(id);
   const BEWAARD = 'synthbox-lied';
   const EIGEN = 'synthbox-klanken';
+  const MODUS = 'synthbox-modus';
   const TOETSEN = ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k'];
   const KLEUREN = ['#ffd23f', '#ff9a52', '#ffffff', '#ff9cc7', '#7de8c0', '#d5c2ff', '#ff8a80', '#8fdcff', '#c6f16d', '#ffd9b8', '#4fe0e6', '#f3a0ff'];
   const rustig = matchMedia('(prefers-reduced-motion: reduce)');
@@ -21,6 +22,7 @@
   let speler = null;
   let opnemen = false;
   let tab = 'klank';
+  let modus = 'bewegen';
   const verleden = [];
   const eigenKlanken = leesEigen();
   const nu = () => lied.sporen[gekozen];
@@ -78,6 +80,7 @@
     if (!speler) {
       const ctx = new AudioContext({ latencyHint: 'interactive' });
       speler = new Geluid.Speler(ctx, lied);
+      bewegen.koppel();
       setInterval(plan, 25);
       document.addEventListener('visibilitychange', plan);
     }
@@ -95,6 +98,13 @@
     if (aan) { s.begin(); plan(); } else s.stop();
     toonSpeel();
   }
+
+  const bewegen = window.Bewegen.maak({
+    lied, speel, loopt, meld, stand, kleurVan, rustig,
+    speler: () => speler,
+    klaar: () => klaar(),
+    ververs: () => { gekozen = Math.min(gekozen, lied.sporen.length - 1); toonAlles(); },
+  });
 
   // ---- schuiven ----
 
@@ -380,7 +390,13 @@
   }
   $('sfeer').addEventListener('change', (e) => { stand(); lied.sfeer = e.target.value; toonLied(); toonRaster(); toonToetsen(); klaar(); });
   $('toonsoort').addEventListener('change', (e) => { stand(); lied.transp = Number(e.target.value); toonRaster(); toonToetsen(); klaar(); });
-  $('verras').addEventListener('click', () => { stand(); laad(M.verras()); speel(true); });
+  $('verras').addEventListener('click', () => {
+    stand();
+    const nieuw = M.verras();
+    if (modus === 'bewegen') nieuw.sporen.push(...lied.sporen.filter((s) => s.muis).slice(0, M.MEESTE - nieuw.sporen.length));
+    laad(nieuw);
+    speel(true);
+  });
   $('opnieuw').addEventListener('click', () => { stand(); if (speler) speel(false); gekozen = 0; laad(M.nieuwLied()); });
   const maakOngedaan = () => { const vorig = verleden.pop(); if (vorig) laad(M.vanTekst(vorig)); };
   $('terug').addEventListener('click', maakOngedaan);
@@ -644,6 +660,8 @@
     if (e.target.matches('input[type=text], select') || $('bibliotheek').open) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); maakOngedaan(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+    const nummer = Number(e.key) - 1;
+    if (modus === 'bewegen' && e.key !== ' ') { bewegen.pakInstrument(nummer); return; }
     if (e.key === ' ') {
       // Wie met Tab navigeert, gebruikt spatie om knoppen in te drukken.
       if (e.target.matches('button:focus-visible, summary:focus-visible')) return;
@@ -653,8 +671,7 @@
     }
     const n = TOETSEN.indexOf(e.key.toLowerCase());
     if (n >= 0) { drukToets(n, `t${n}`); return; }
-    const i = Number(e.key) - 1;
-    if (lied.sporen[i]) { kies(i); zetAan(i, !lied.sporen[i].aan); }
+    if (lied.sporen[nummer]) { kies(nummer); zetAan(nummer, !lied.sporen[nummer].aan); }
   });
   window.addEventListener('keyup', (e) => {
     if (e.key === ' ' && e.target.matches('button, summary') && !e.target.matches(':focus-visible')) e.preventDefault();
@@ -749,6 +766,12 @@
     if (!rustig.matches) golven.push({ kleur: kleurVan(lied.sporen[i]), p: waar(i), leeftijd: 0 });
   }
 
+  function tik(i) {
+    if (modus === 'bouwen') golf(i);
+    else if (i < 0) bewegen.noot();
+    else bewegen.tik(i);
+  }
+
   let vorige = 0;
   function teken(ms) {
     requestAnimationFrame(teken);
@@ -757,10 +780,11 @@
     const t = nuTijd() - (speler ? speler.ctx.outputLatency || 0 : 0);
     let stap = -1;
     if (speler) {
-      while (speler.tikken.length && speler.tikken[0].tijd <= t) golf(speler.tikken.shift().spoor);
+      while (speler.tikken.length && speler.tikken[0].tijd <= t) tik(speler.tikken.shift().spoor);
       while (speler.stappen.length > 1 && speler.stappen[1].tijd <= t) speler.stappen.shift();
       if (speler.speelt && speler.stappen.length && speler.stappen[0].tijd <= t) stap = speler.stappen[0].stap;
     }
+    if (modus === 'bewegen') { bewegen.teken(dt); return; }
     if (stap !== getoondeStap) {
       cellen[getoondeStap]?.forEach((c) => c.classList.remove('nu'));
       cellen[stap]?.forEach((c) => c.classList.add('nu'));
@@ -832,6 +856,7 @@
   }
 
   $('bewaar').addEventListener('click', async () => {
+    if (modus === 'bewegen') { bewegen.zetLagenVast(); toonGeluiden(); onthoud(); }
     if (!lied.sporen.some((s) => s.aan)) { meld('Zet eerst een geluid aan.'); return; }
     $('bewaar').disabled = true;
     meld('Je nummer wordt gemaakt…', 0);
@@ -850,6 +875,23 @@
     if (nieuw) { stand(); laad(nieuw); }
   });
 
+  // ---- bewegen of bouwen ----
+
+  function zetModus(nieuw) {
+    if (nieuw === 'bouwen' && modus === 'bewegen' && loopt()) { bewegen.zetLagenVast(); klaar(); }
+    laatLos();
+    modus = nieuw;
+    document.body.dataset.modus = modus;
+    druk('modus', modus);
+    bewegen.zet(modus === 'bewegen');
+    if (modus === 'bouwen') toonKeuze();
+    try { localStorage.setItem(MODUS, modus); } catch { /* mag mislukken */ }
+  }
+  $('modus').addEventListener('click', (e) => { if (e.target.dataset.k) zetModus(e.target.dataset.k); });
+
   toonAlles();
+  let begin = 'bewegen';
+  try { if (localStorage.getItem(MODUS) === 'bouwen') begin = 'bouwen'; } catch { /* dan gewoon bewegen */ }
+  zetModus(location.hash.startsWith('#lied=') ? 'bouwen' : begin); // een gedeeld nummer wil je horen zoals het is
   requestAnimationFrame(teken);
 })();

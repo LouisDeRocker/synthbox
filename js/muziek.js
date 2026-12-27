@@ -44,7 +44,7 @@
   const VELDEN = {
     volume: [0, 1], helder: [0, 1], laagweg: [0, 1], vervorm: [0, 1], galm: [0, 1], echo: [0, 1], pomp: [0, 1],
     ronde: [1, 20], hoek: [0, 2 * Math.PI], afstand: [0.25, 1], hoogte: [-1, 1], andersom: [0, 1],
-    toon: [-12, 12], lengte: [0.25, 4], octaaf: [-2, 2],
+    toon: [-12, 12], lengte: [0.25, 4], octaaf: [-2, 2], muis: [0, 1],
   };
   const SYNVELDEN = {
     meng: [0, 1], interval: [-24, 24], stemmen: [1, 5], ontstem: [0, 50], ruis: [0, 1],
@@ -52,11 +52,11 @@
     open: [0, 7], veeg: [-3, 5], veegduur: [0.02, 1.5], reso: [0, 20], wobbel: [0, 1], wobbelsnel: [0, 4],
     a: [0.001, 1.5], d: [0.02, 2], s: [0, 1], r: [0.02, 3], vibrato: [0, 1], glij: [0, 0.5], sterk: [0.1, 1],
   };
-  const HEEL = ['andersom', 'octaaf', 'stemmen', 'wobbelsnel', 'interval', 'toon'];
+  const HEEL = ['andersom', 'muis', 'octaaf', 'stemmen', 'wobbelsnel', 'interval', 'toon'];
 
   const STANDAARD = {
     volume: 0.6, helder: 1, laagweg: 0, vervorm: 0, galm: 0.12, echo: 0, pomp: 0,
-    ronde: 8, hoek: 0, afstand: 0.6, hoogte: 0, andersom: 0, toon: 0, lengte: 1, octaaf: 0, beweging: 'stil',
+    ronde: 8, hoek: 0, afstand: 0.6, hoogte: 0, andersom: 0, toon: 0, lengte: 1, octaaf: 0, muis: 0, beweging: 'stil',
   };
 
   const isDrum = (spoor) => GELUIDEN[spoor.geluid].soort === 'drum';
