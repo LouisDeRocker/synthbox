@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Synthbox</title>
+<meta name="claude:search" content="Synthbox is een muziekmaker in de browser. Je klikt op gekleurde vormen om drums, bas, akkoorden en synths te starten en sleept ze rond een hoofd voor 8D-geluid op een koptelefoon. Met een notenraster, toetsen om zelf te spelen en WAV-export. Beat maker, step sequencer, synthesizer, 8D audio.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Maak muziek door op vormen te klikken en laat de geluiden rond je hoofd draaien.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='12' fill='%232233b0'/%3E%3Ccircle cx='12' cy='12' r='4' fill='%23fff'/%3E%3Ccircle cx='19' cy='7' r='3' fill='%23ffd23f'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header>
+  <h1>Synthbox</h1>
+  <button id="speel" class="speel" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg><span>Speel</span></button>
+  <label class="tempo" for="tempo">Tempo <output id="tempo-uit"></output><input id="tempo" type="range" min="60" max="160"></label>
+  <div id="sfeer" class="keuze" role="group" aria-label="Sfeer"></div>
+  <div class="acties">
+    <button id="verras" type="button">Verras me</button>
+    <button id="terug" type="button">Ongedaan maken</button>
+    <button id="opnieuw" type="button">Begin opnieuw</button>
+    <button id="link" type="button" hidden>Kopieer link</button>
+    <button id="bewaar" type="button" hidden>Bewaar als WAV</button>
+  </div>
+</header>
+
+<main>
+  <section id="geluiden" class="geluiden" aria-label="Geluiden"></section>
+
+  <section class="kamer-vak" aria-label="Ruimte rond je hoofd">
+    <div id="kamer" class="kamer">
+      <canvas id="golven" aria-hidden="true"></canvas>
+      <span class="kant voor">voor</span><span class="kant achter">achter</span><span class="kant links">links</span><span class="kant rechts">rechts</span>
+      <svg class="hoofd" viewBox="0 0 100 100" aria-hidden="true">
+        <path d="M43 18 50 6l7 12z" fill="#ffc9a8"/>
+        <circle cx="50" cy="50" r="34" fill="#ffc9a8"/>
+        <path d="M17 42a34 34 0 1 0 66 0c-9 7-20 9-33 9s-24-2-33-9z" fill="#5b2a3f"/>
+        <path d="M14 50h72" stroke="#fff" stroke-width="7"/>
+        <rect x="4" y="34" width="15" height="32" rx="7" fill="#fff"/><rect x="81" y="34" width="15" height="32" rx="7" fill="#fff"/>
+      </svg>
+      <p id="uitleg" class="uitleg">Klik op een geluid om te beginnen</p>
+    </div>
+    <div class="onder-kamer">
+      <button id="ruimte" type="button" class="schakel" aria-pressed="true">8D</button>
+      <p>Zet een koptelefoon op en sleep de vormen rond je hoofd.</p>
+    </div>
+  </section>
+
+  <section id="paneel" class="paneel" aria-labelledby="gekozen">
+    <h2 id="gekozen"></h2>
+    <div id="klank-vak">
+      <h3 id="kop-klank">Synthklank</h3>
+      <div id="klank" class="keuze" role="group" aria-labelledby="kop-klank"></div>
+    </div>
+    <h3 id="kop-beweging">Beweging</h3>
+    <div id="beweging" class="keuze" role="group" aria-labelledby="kop-beweging"></div>
+    <div id="schuiven"></div>
+  </section>
+
+  <section class="raster-vak" aria-label="Patroon">
+    <div class="raster-kop">
+      <button id="patroon" type="button">Ander patroon</button>
+      <button id="wis" type="button">Wis patroon</button>
+      <div id="deel" class="keuze deel" role="group" aria-label="Deel van het patroon"><button type="button" aria-pressed="true">Deel 1</button><button type="button" aria-pressed="false">Deel 2</button></div>
+    </div>
+    <div id="raster" class="raster"></div>
+  </section>
+
+  <section class="zelf" aria-labelledby="kop-zelf">
+    <div class="zelf-kop">
+      <h2 id="kop-zelf">Speel zelf</h2>
+      <button id="opnemen" type="button" class="schakel" aria-pressed="false">Neem op</button>
+      <p id="zelf-uitleg"></p>
+    </div>
+    <div id="toetsen" class="toetsen"></div>
+  </section>
+</main>
+<p id="melding" class="melding" role="status"></p>
+<script src="js/muziek.js"></script>
+<script src="js/geluid.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
